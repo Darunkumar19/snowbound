@@ -34,7 +34,7 @@ select { background: #fff; color: var(--ink); border-color: var(--line); }
 .assign b { font-variant-numeric: tabular-nums; }
 .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 12px; background: var(--line); }
 .badge.PENDING { background: #fff3cd; }
-.badge.APPLIED { background: #d7f5dd; }
+.badge.APPROVED { background: #d7f5dd; }
 .badge.ESCALATED, .badge.REJECTED { background: #ffd7d5; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 3px 4px; border-top: 1px solid var(--line); }

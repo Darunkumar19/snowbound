@@ -194,11 +194,18 @@ async function poll() {
   } catch (err) {
     $("pending").textContent = err.message;
   }
+  // Plan item 18: 3 s while a voice job or re-plan is pending, 10 s while a plan
+  // waits for a decision, otherwise stop. Never poll from a hidden tab.
   const s = current || {};
   const busy = (s.pendingVoiceJobs || []).length || s.replanPending;
   const waiting = s.currentPlan && ["PENDING", "APPROVING", "REJECTING"].includes(s.currentPlan.status);
-  timer = setTimeout(poll, busy ? 3000 : waiting ? 10000 : 30000);
+  const delay = busy ? 3000 : waiting ? 10000 : null;
+  if (delay !== null && !document.hidden) timer = setTimeout(poll, delay);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(timer);
+  else poll();
+});
 
 async function act(fn) {
   try { await fn(); } catch (err) { alert(err.message); }

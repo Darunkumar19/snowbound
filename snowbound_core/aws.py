@@ -4,7 +4,7 @@ DynamoDB single table:
   PK = SESSION#<sid>
   SK = STATE                      live state (blockedEdges, machines, currentPlanId, ...)
        EVENT#<eventId>            crew update that changed state (Streams -> replan)
-       PLAN#<planId>              plan + status PENDING/APPROVING/REJECTING/APPLIED/REJECTED/ESCALATED/SUPERSEDED/NOTHING_TO_DO
+       PLAN#<planId>              plan + status PENDING/APPROVING/REJECTING/APPROVED/REJECTED/ESCALATED/SUPERSEDED/NOTHING_TO_DO
        NOTE#<eventId-format>      things the UI should show that did not change state
 Every item carries expiresAt (TTL, 24 h).
 """
@@ -306,9 +306,14 @@ def plan_and_start(session_id: str, plan_id: str, trigger: str, trigger_event_id
     """Compute a plan from current state, store it and start its approval workflow.
 
     Idempotent: planId is derived from the triggering event, the PLAN# put is
-    conditional and the Step Functions execution name is the planId.
+    conditional and the Step Functions execution name is the planId. If an earlier
+    attempt stored the plan but failed before its workflow started, a retry finishes
+    the job (see _finish_plan) instead of leaving the plan PENDING forever.
+    Returns the plan only when this call created it.
     """
-    if get_plan(session_id, plan_id):
+    existing = get_plan(session_id, plan_id)
+    if existing:
+        _finish_plan(session_id, existing)
         return None
     state = get_state(session_id)
     if state is None:
@@ -338,34 +343,56 @@ def plan_and_start(session_id: str, plan_id: str, trigger: str, trigger_event_id
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
+        _finish_plan(session_id, get_plan(session_id, plan_id) or plan)  # lost a race: finish theirs
         return None
+    _finish_plan(session_id, plan)
+    return from_ddb(to_ddb(plan))
+
+
+def _execution_arn(plan_id: str) -> str:
+    sm = env("STATE_MACHINE_ARN")
+    return sm.replace(":stateMachine:", ":execution:", 1) + ":" + plan_id
+
+
+def _finish_plan(session_id: str, plan: dict) -> None:
+    """Steps after the PLAN# put. Safe to repeat; a retry picks up where a crash stopped.
+
+    Only plans still PENDING (or NOTHING_TO_DO) are touched: a SUPERSEDED or decided
+    plan must not become current again.
+    """
+    plan_id = plan["planId"]
+    if plan.get("status") not in ("PENDING", "NOTHING_TO_DO"):
+        return
     table().update_item(
         Key={"PK": pk(session_id), "SK": "STATE"},
         UpdateExpression="SET currentPlanId = :p REMOVE replanPendingSince",
         ExpressionAttributeValues={":p": plan_id},
     )
-    if status == "PENDING":
-        try:
-            resp = sfn().start_execution(
-                stateMachineArn=env("STATE_MACHINE_ARN"),
-                name=plan_id,
-                input=json.dumps(
-                    {
-                        "sessionId": session_id,
-                        "planId": plan_id,
-                        "approvalTimeoutSeconds": plan["approvalTimeoutSeconds"],
-                    }
-                ),
-            )
-            table().update_item(
-                Key={"PK": pk(session_id), "SK": f"PLAN#{plan_id}"},
-                UpdateExpression="SET executionArn = :e",
-                ExpressionAttributeValues={":e": resp["executionArn"]},
-            )
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] != "ExecutionAlreadyExists":
-                raise
-    return from_ddb(to_ddb(plan))
+    if plan["status"] != "PENDING" or plan.get("executionArn"):
+        return
+    try:
+        # Same name + same input is idempotent for STANDARD workflows: a repeat call
+        # returns the running execution instead of starting a second one.
+        arn = sfn().start_execution(
+            stateMachineArn=env("STATE_MACHINE_ARN"),
+            name=plan_id,
+            input=json.dumps(
+                {
+                    "sessionId": session_id,
+                    "planId": plan_id,
+                    "approvalTimeoutSeconds": int(plan["approvalTimeoutSeconds"]),
+                }
+            ),
+        )["executionArn"]
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ExecutionAlreadyExists":
+            raise
+        arn = _execution_arn(plan_id)
+    table().update_item(
+        Key={"PK": pk(session_id), "SK": f"PLAN#{plan_id}"},
+        UpdateExpression="SET executionArn = :e",
+        ExpressionAttributeValues={":e": arn},
+    )
 
 
 def store_task_token(session_id: str, plan_id: str, token: str, execution_arn: str) -> bool:
@@ -397,10 +424,10 @@ def decide(session_id: str, plan_id: str, decision: str) -> tuple:
     try:
         table().update_item(
             Key={"PK": pk(session_id), "SK": f"PLAN#{plan_id}"},
-            UpdateExpression="SET #s = :i",
+            UpdateExpression="SET #s = :i, decidedAt = :d",
             ConditionExpression="#s = :p",
             ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":i": interim, ":p": "PENDING"},
+            ExpressionAttributeValues={":i": interim, ":p": "PENDING", ":d": now_ms()},
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
@@ -450,7 +477,7 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
                             "ConditionExpression": "#s = :approving",
                             "ExpressionAttributeNames": {"#s": "status"},
                             "ExpressionAttributeValues": {
-                                ":applied": ser.serialize("APPLIED"),
+                                ":applied": ser.serialize("APPROVED"),
                                 ":approving": ser.serialize("APPROVING"),
                             },
                         }
@@ -471,10 +498,23 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
                 ]
             )
         except ClientError as exc:
-            if exc.response["Error"]["Code"] == "TransactionCanceledException":
-                return "SKIPPED"  # superseded or reset while approving
-            raise
-        return "APPLIED"
+            if exc.response["Error"]["Code"] != "TransactionCanceledException":
+                raise
+            # No longer the current plan (superseded or reset while approving). Apply
+            # nothing, and never leave it stuck in APPROVING.
+            try:
+                table().update_item(
+                    Key=key,
+                    UpdateExpression="SET #s = :sup REMOVE taskToken",
+                    ConditionExpression="#s = :approving",
+                    ExpressionAttributeNames={"#s": "status"},
+                    ExpressionAttributeValues={":sup": "SUPERSEDED", ":approving": "APPROVING"},
+                )
+            except ClientError as inner:
+                if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                    raise
+            return "SUPERSEDED"
+        return "APPROVED"
 
     target = {"REJECT": "REJECTED", "ESCALATE": "ESCALATED"}.get(action)
     if target is None:

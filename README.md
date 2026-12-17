@@ -36,6 +36,7 @@ Python 3.12+.
 ```bash
 python -m pip install pytest
 python -m pytest                      # unit tests, incl. API shapes vs contracts/
+python -m pip install boto3 "moto[dynamodb,stepfunctions]"   # optional: AWS failure-path tests
 python benchmark/run.py --quick       # smoke run only, never publish it
 python benchmark/run.py --find-demo   # tuning seeds where Engine A beats B and C
 python benchmark/run.py               # full run: tune k on 0-49, report on 1000-1099

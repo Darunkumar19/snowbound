@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from snowbound_core import aws, ids
 from snowbound_core.graph import load_default_graph
 from snowbound_core.state import apply_crew_update
@@ -15,6 +17,7 @@ NOTE_TEXT = {
     "NO_CHANGE": "Crew note understood, but it does not change the road state.",
     "UNCLEAR": "Could not tell which road or machine the crew meant. Please call the crew.",
     "FAILED": "Transcription failed. Please call the crew.",
+    "AI_FAILED": "Could not read the voice note right now (service busy or timed out). Please call the crew or send it again.",
 }
 
 
@@ -42,8 +45,17 @@ def handler(event, context):
         aws.remove_pending_job(sid, event_id)
         return {"note": "FAILED"}
 
-    transcript = aws.read_transcript(sid, event_id)
-    update = aws.extract_update(transcript) if transcript else None
+    try:
+        transcript = aws.read_transcript(sid, event_id)
+        update = aws.extract_update(transcript) if transcript else None
+    except (ClientError, BotoCoreError):
+        # Bedrock throttle/timeout or a missing transcript: tell the UI now instead of
+        # leaving "transcribing" on screen until the pending job ages out. The NOTE
+        # also marks the event as processed, so EventBridge retries stop here.
+        log.exception("could not read or extract %s", job)
+        aws.put_note(sid, "FAILED", NOTE_TEXT["AI_FAILED"], event_id=event_id)
+        aws.remove_pending_job(sid, event_id)
+        return {"note": "FAILED"}
     if update is None:
         aws.put_note(sid, "UNCLEAR", NOTE_TEXT["UNCLEAR"], event_id=event_id, transcriptHi=transcript[:500])
         aws.remove_pending_job(sid, event_id)

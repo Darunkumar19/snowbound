@@ -1,0 +1,178 @@
+"""Failure paths of the AWS glue, run against moto (mocked DynamoDB + Step Functions).
+
+Skipped when moto is not installed:  python -m pip install boto3 "moto[dynamodb,stepfunctions]"
+"""
+
+import importlib.util
+import json
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+pytest.importorskip("moto")
+boto3 = pytest.importorskip("boto3")
+from botocore.exceptions import ClientError  # noqa: E402
+from moto import mock_aws  # noqa: E402
+
+from snowbound_core import aws, ids  # noqa: E402
+
+SID = "3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _clear_clients():
+    for fn in (aws.table, aws.ddb_client, aws.s3, aws.sfn, aws.transcribe, aws.bedrock, aws.sns):
+        fn.cache_clear()
+
+
+@pytest.fixture()
+def env(monkeypatch):
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-south-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("TABLE_NAME", "snowbound-test")
+    monkeypatch.setenv("BUCKET_NAME", "snowbound-test-bucket")
+    with mock_aws():
+        _clear_clients()
+        boto3.client("dynamodb").create_table(
+            TableName="snowbound-test",
+            BillingMode="PAY_PER_REQUEST",
+            AttributeDefinitions=[{"AttributeName": "PK", "AttributeType": "S"},
+                                  {"AttributeName": "SK", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "PK", "KeyType": "HASH"}, {"AttributeName": "SK", "KeyType": "RANGE"}],
+        )
+        sm = boto3.client("stepfunctions").create_state_machine(
+            name="approval",
+            definition=json.dumps({"StartAt": "Wait", "States": {"Wait": {"Type": "Wait", "Seconds": 3600, "End": True}}}),
+            roleArn="arn:aws:iam::123456789012:role/sfn",
+        )
+        monkeypatch.setenv("STATE_MACHINE_ARN", sm["stateMachineArn"])
+        aws.create_state(SID)
+        yield
+        _clear_clients()
+
+
+def _throttle(op):
+    return ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, op)
+
+
+def _executions():
+    return boto3.client("stepfunctions").list_executions(stateMachineArn=aws.env("STATE_MACHINE_ARN"))["executions"]
+
+
+# ------------------------------------------------------------------ reviewer bug 1
+
+
+def test_retry_starts_workflow_for_plan_stuck_in_pending(env):
+    plan_id = ids.plan_id_for_event("1734400000000-a1b2c3")
+    real = aws.sfn()
+    with mock.patch.object(real, "start_execution", side_effect=_throttle("StartExecution")):
+        with pytest.raises(ClientError):
+            aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-a1b2c3")
+    stuck = aws.get_plan(SID, plan_id)
+    assert stuck["status"] == "PENDING" and "executionArn" not in stuck and _executions() == []
+
+    # The stream retry calls plan_and_start again with the same planId.
+    assert aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-a1b2c3") is None
+    fixed = aws.get_plan(SID, plan_id)
+    assert fixed["executionArn"].endswith(":" + plan_id)
+    assert [e["name"] for e in _executions()] == [plan_id]
+    assert aws.get_state(SID)["currentPlanId"] == plan_id
+
+
+def test_retry_is_a_no_op_once_workflow_started(env):
+    plan_id = ids.plan_id_for_event("1734400000000-b2c3d4")
+    assert aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-b2c3d4") is not None
+    aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-b2c3d4")
+    assert len(_executions()) == 1
+
+
+def test_execution_started_but_arn_not_saved(env):
+    plan_id = ids.plan_id_for_event("1734400000000-c3d4e5")
+    real_update = aws.table().update_item
+    calls = {"n": 0}
+
+    def flaky_update(**kw):
+        if ":e" in kw.get("ExpressionAttributeValues", {}):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise _throttle("UpdateItem")
+        return real_update(**kw)
+
+    with mock.patch.object(aws.table(), "update_item", side_effect=flaky_update):
+        with pytest.raises(ClientError):
+            aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-c3d4e5")
+        aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-c3d4e5")
+    assert aws.get_plan(SID, plan_id)["executionArn"].endswith(":" + plan_id)
+    assert len(_executions()) == 1
+
+
+def test_superseded_plan_is_not_resumed(env):
+    old = ids.plan_id_for_event("1734400000000-d4e5f6")
+    with mock.patch.object(aws.sfn(), "start_execution", side_effect=_throttle("StartExecution")):
+        with pytest.raises(ClientError):
+            aws.plan_and_start(SID, old, "EVENT", "1734400000000-d4e5f6")
+    new = ids.plan_id_for_event("1734400001000-e5f6a7")
+    aws.plan_and_start(SID, new, "EVENT", "1734400001000-e5f6a7")
+    aws.plan_and_start(SID, old, "EVENT", "1734400000000-d4e5f6")  # late retry of the old event
+    assert aws.get_plan(SID, old)["status"] == "SUPERSEDED"
+    assert aws.get_state(SID)["currentPlanId"] == new
+    assert [e["name"] for e in _executions()] == [new]
+
+
+# ------------------------------------------------------------------ reviewer bug 2
+
+
+def _load_extract():
+    spec = importlib.util.spec_from_file_location("extract_app", ROOT / "backend" / "functions" / "extract" / "app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_bedrock_failure_writes_note_and_clears_pending_job(env):
+    event_id = ids.new_event_id()
+    aws.add_pending_job(SID, event_id)
+    extract = _load_extract()
+    event = {"detail": {"TranscriptionJobName": ids.job_name(SID, event_id), "TranscriptionJobStatus": "COMPLETED"}}
+    with mock.patch.object(aws, "read_transcript", return_value="नग्गर रोड खुल गई"), \
+         mock.patch.object(aws, "extract_update", side_effect=_throttle("Converse")):
+        assert extract.handler(event, None) == {"note": "FAILED"}
+    notes = aws.latest_items(SID, "NOTE#")
+    assert notes[0]["kind"] == "FAILED" and notes[0]["SK"] == f"NOTE#{event_id}"
+    assert event_id not in (aws.get_state(SID).get("pendingVoiceJobs") or {})
+    # An EventBridge retry of the same job is now skipped as a duplicate.
+    assert extract.handler(event, None) == {"skipped": "duplicate"}
+
+
+# ------------------------------------------------------------------ APPLY (plan item 10)
+
+
+def _approving_plan(plan_id, event_suffix):
+    aws.plan_and_start(SID, plan_id, "EVENT", event_suffix)
+    aws.table().update_item(
+        Key={"PK": aws.pk(SID), "SK": f"PLAN#{plan_id}"},
+        UpdateExpression="SET #s = :a", ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":a": "APPROVING"},
+    )
+
+
+def test_apply_marks_plan_approved_and_assigns_machines(env):
+    plan_id = ids.plan_id_for_event("1734400000000-f6a7b8")
+    _approving_plan(plan_id, "1734400000000-f6a7b8")
+    assert aws.plan_outcome(SID, plan_id, "APPLY") == "APPROVED"
+    assert aws.get_plan(SID, plan_id)["status"] == "APPROVED"
+    assert any(m["status"] == "ASSIGNED" for m in aws.get_state(SID)["machines"])
+
+
+def test_apply_of_non_current_plan_is_superseded_not_stuck(env):
+    plan_id = ids.plan_id_for_event("1734400000000-a7b8c9")
+    _approving_plan(plan_id, "1734400000000-a7b8c9")
+    aws.table().update_item(
+        Key={"PK": aws.pk(SID), "SK": "STATE"},
+        UpdateExpression="SET currentPlanId = :o", ExpressionAttributeValues={":o": "p-other"},
+    )
+    assert aws.plan_outcome(SID, plan_id, "APPLY") == "SUPERSEDED"
+    assert aws.get_plan(SID, plan_id)["status"] == "SUPERSEDED"
+    assert all(m["status"] == "FREE" for m in aws.get_state(SID)["machines"])
