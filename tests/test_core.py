@@ -1,0 +1,133 @@
+import math
+
+import pytest
+
+from graphs import build, crit_graph, edge, machine, node, pocket_graph, ring_graph
+from snowbound_core.engines import ENGINES, assign, frontier_edges
+from snowbound_core.graph import GraphError, load_default_graph
+from snowbound_core.reach import cut_off_villages, hospital_connected, machine_reachable
+from snowbound_core.simulator import Storm, generate_storm, simulate
+
+
+def _clear(graph):
+    return {e.id: e.clear_time_h for e in graph.edges.values()}
+
+
+def _free(graph):
+    return {m.id: m.start_node for m in graph.machines.values()}
+
+
+# ------------------------------------------------------------------ graph
+
+
+def test_default_graph_loads_and_validates():
+    g = load_default_graph()
+    assert g.village_ids
+    assert all(not g.edges[e].is_spine for e in g.link_edge_ids)
+
+
+def test_graph_rejects_hospital_free_spine():
+    with pytest.raises(GraphError, match="hospital"):
+        build([node("D", depot=True, spine=True), node("V", pop=1)], [edge("E", "D", "V")], [machine("M", "D")])
+
+
+def test_graph_rejects_machine_off_spine():
+    with pytest.raises(GraphError, match="spine"):
+        build(
+            [node("D", depot=True, hospital=True, spine=True), node("V", pop=1)],
+            [edge("E", "D", "V")],
+            [machine("M", "V")],
+        )
+
+
+def test_graph_rejects_disconnected():
+    with pytest.raises(GraphError, match="connected"):
+        build([node("D", depot=True, hospital=True, spine=True), node("V", pop=1)], [], [machine("M", "D")])
+
+
+# ------------------------------------------------------------------ reachability
+
+
+def test_pocket_hospital_keeps_its_village_connected():
+    g, blocked = pocket_graph()
+    assert "V2" in hospital_connected(g, blocked)
+    assert cut_off_villages(g, blocked) == ["V3"]
+
+
+def test_frontier_excludes_edges_beyond_the_pocket():
+    g, blocked = pocket_graph()
+    R = machine_reachable(g, blocked, ["D"])
+    assert [f[0] for f in frontier_edges(g, blocked, R)] == ["E_D_H2"]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_pocket_simulation_same_for_every_engine(engine):
+    g, blocked = pocket_graph()
+    r = simulate(g, Storm(0, frozenset(blocked), _clear(g)), engine)
+    assert not r.stalled
+    assert r.person_hours == pytest.approx(100.0)
+    assert r.hours_to_restored == pytest.approx(2.0)
+
+
+# ------------------------------------------------------------------ engines
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_coverage_rule_sends_second_machine_elsewhere(engine):
+    g, blocked = ring_graph()
+    got = assign(g, engine, blocked=blocked, clear_h=_clear(g), free_machines=_free(g))
+    assert [(a.machine_id, a.edge_id) for a in got] == [("M1", "E1"), ("M2", "E5")]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_coverage_rule_leaves_machine_idle_when_nothing_new(engine):
+    g, blocked = ring_graph(with_w=False)
+    got = assign(g, engine, blocked=blocked, clear_h=_clear(g), free_machines=_free(g))
+    assert len(got) == 1
+
+
+def test_in_progress_region_counts_as_covered():
+    g, blocked = ring_graph()
+    got = assign(g, "A", blocked=blocked, clear_h=_clear(g), free_machines={"M2": "D"},
+                 active_positions=["D"], in_progress=["E1"])
+    assert [a.edge_id for a in got] == ["E5"]
+
+
+def test_criticality_changes_engine_a_only():
+    g, blocked = crit_graph()
+    pick = {e: assign(g, e, blocked=blocked, clear_h=_clear(g), free_machines=_free(g))[0].edge_id for e in ENGINES}
+    assert pick == {"A": "E_B_V1", "B": "E_A_V2", "C": "E_A_V2"}
+
+
+def test_contract_shape():
+    g, blocked = crit_graph()
+    a = assign(g, "A", blocked=blocked, clear_h=_clear(g), free_machines=_free(g))[0].to_contract()
+    assert set(a) == {"machineId", "edgeId", "fromNode", "toNode", "etaStartMin", "etaClearedMin",
+                      "reconnects", "marginalPopulation", "score"}
+    assert a["reconnects"] == ["V1"]
+    assert a["etaStartMin"] == 12 and a["etaClearedMin"] == 72
+
+
+# ------------------------------------------------------------------ simulator
+
+
+def test_storm_is_deterministic():
+    g = load_default_graph()
+    assert generate_storm(g, 42) == generate_storm(g, 42)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 7])
+def test_default_graph_storms_finish(seed):
+    g = load_default_graph()
+    storm = generate_storm(g, seed)
+    for engine in ENGINES:
+        r = simulate(g, storm, engine, record_frames=False)
+        assert not r.stalled
+        assert math.isfinite(r.hours_to_restored)
+
+
+def test_frames_start_at_zero_and_end_restored():
+    g, blocked = pocket_graph()
+    r = simulate(g, Storm(0, frozenset(blocked), _clear(g)), "A")
+    assert r.frames[0].t_h == 0 and r.frames[0].cut_off == ["V3"]
+    assert r.frames[-1].cut_off == []

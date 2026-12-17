@@ -1,0 +1,247 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Snowbound - snow-clearing dispatch assistant (Winter Hacks). Region ap-south-1.
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: Dashboard origin for CORS. Set to the Amplify URL after the first deploy.
+  BedrockModelId:
+    Type: String
+    Description: Bedrock model or inference profile id enabled in this account (check on Day 1).
+  VocabularyName:
+    Type: String
+    Default: ""
+    Description: Optional Transcribe hi-IN custom vocabulary made by scripts/create_vocabulary.sh. Used only when READY.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 20
+    Layers: [!Ref CoreLayer]
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref StateTable
+        BUCKET_NAME: !Ref AudioBucket
+
+Resources:
+  # ------------------------------------------------------------ storage
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [POST]
+            AllowedOrigins: [!Ref AllowedOrigin]
+            AllowedHeaders: ["*"]
+            MaxAge: 600
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-uploads
+            Status: Enabled
+            Prefix: uploads/
+            ExpirationInDays: 2
+          - Id: expire-transcripts
+            Status: Enabled
+            Prefix: transcripts/
+            ExpirationInDays: 2
+
+  ReplanFailureQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 345600
+
+  CoreLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: snowbound-core
+      # Built by scripts/build_layer.py (copies ../snowbound_core to .layer/python/).
+      # No BuildMethod: SAM uploads the folder as is. The package has no dependencies.
+      ContentUri: .layer/
+      CompatibleRuntimes: [python3.12]
+
+  # ------------------------------------------------------------ API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, x-session-id, x-demo-timeout]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 30
+        ThrottlingRateLimit: 15
+      # Per-route limits. If SAM complains that a route does not exist yet on the first
+      # deploy, deploy once without RouteSettings, then add them back (see README).
+      RouteSettings:
+        "GET /state":
+          ThrottlingBurstLimit: 100
+          ThrottlingRateLimit: 50
+        "POST /voice-update":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
+        "POST /upload-url":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/api/
+      Handler: app.handler
+      Timeout: 29
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref PlanApprovalStateMachine
+          VOCABULARY_NAME: !Ref VocabularyName
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - S3CrudPolicy: { BucketName: !Ref AudioBucket }
+        - Statement:
+            - Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetVocabulary]
+              Resource: "*"
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Ref PlanApprovalStateMachine
+            - Effect: Allow
+              Action: [states:StopExecution]
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${PlanApprovalStateMachine.Name}:*"
+            - Effect: Allow
+              Action: [states:SendTaskSuccess]
+              Resource: "*"
+      Events:
+        GetState: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /state } }
+        Reset: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /session/reset } }
+        Replay: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /replay/run } }
+        Plans: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /plans } }
+        UploadUrl: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /upload-url } }
+        VoiceUpdate: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /voice-update } }
+        Decision: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: "/plans/{id}/decision" } }
+
+  # ------------------------------------------------------------ async pipeline
+  ExtractFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/extract/
+      Handler: app.handler
+      Timeout: 60
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - S3ReadPolicy: { BucketName: !Ref AudioBucket }
+        - Statement:
+            # TODO: narrow to the model / inference-profile ARNs once the model is chosen.
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: "*"
+      Events:
+        TranscribeDone:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.transcribe]
+              detail-type: [Transcribe Job State Change]
+              detail:
+                TranscriptionJobStatus: [COMPLETED, FAILED]
+                TranscriptionJobName: [{ prefix: snowbound_ }]
+
+  ReplanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/replan/
+      Handler: app.handler
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref PlanApprovalStateMachine
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt ReplanFailureQueue.QueueName }
+        - Statement:
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Ref PlanApprovalStateMachine
+            - Effect: Allow
+              Action: [states:StopExecution]
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${PlanApprovalStateMachine.Name}:*"
+      Events:
+        CrewEvents:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt StateTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 1
+            MaximumRetryAttempts: 2
+            BisectBatchOnFunctionError: false
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT"],"dynamodb":{"Keys":{"SK":{"S":[{"prefix":"EVENT#"}]}}}}'
+            DestinationConfig:
+              OnFailure:
+                Type: SQS
+                Destination: !GetAtt ReplanFailureQueue.Arn
+
+  TokenFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/token/
+      Handler: app.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+
+  OutcomeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/outcome/
+      Handler: app.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+
+  PlanApprovalStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Type: STANDARD
+      DefinitionUri: statemachine/approval.asl.json
+      DefinitionSubstitutions:
+        TokenFunctionArn: !GetAtt TokenFunction.Arn
+        OutcomeFunctionArn: !GetAtt OutcomeFunction.Arn
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref TokenFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref OutcomeFunction }
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  BucketName:
+    Value: !Ref AudioBucket
+  StateMachineArn:
+    Value: !Ref PlanApprovalStateMachine
+  ReplanFailureQueueUrl:
+    Value: !Ref ReplanFailureQueue

@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "placeholder": true,
+  "note": "PLACEHOLDER DATA. Coordinates are approximate and populations are invented for shape only. Replace with hand-checked OpenStreetMap segments and Census 2011 based populations before the demo. Devanagari aliases need a native-speaker check. isCritical flags are unconfirmed.",
+  "nodes": [
+    {"id": "N_BHUNTAR", "name": "Bhuntar", "lat": 31.8764, "lon": 77.1449, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": true},
+    {"id": "N_KULLU", "name": "Kullu", "lat": 31.9579, "lon": 77.1095, "population": 0, "isHospital": false, "isCritical": false, "isDepot": true, "isSpine": true},
+    {"id": "N_KULLU_HOSP", "name": "Kullu hospital", "lat": 31.9560, "lon": 77.1070, "population": 0, "isHospital": true, "isCritical": false, "isDepot": false, "isSpine": true},
+    {"id": "N_RAISON", "name": "Raison", "lat": 32.0420, "lon": 77.1340, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": true},
+    {"id": "N_KATRAIN", "name": "Katrain", "lat": 32.0930, "lon": 77.1290, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": true},
+    {"id": "N_PATLIKUHAL", "name": "Patlikuhal", "lat": 32.1110, "lon": 77.1460, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": true},
+    {"id": "N_MANALI", "name": "Manali", "lat": 32.2396, "lon": 77.1887, "population": 0, "isHospital": true, "isCritical": false, "isDepot": true, "isSpine": true},
+    {"id": "N_J_NAGGAR_BRIDGE", "name": "Naggar bridge junction", "lat": 32.1110, "lon": 77.1560, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_NAGGAR", "name": "Naggar", "lat": 32.1150, "lon": 77.1680, "population": 3200, "isHospital": false, "isCritical": true, "isDepot": false, "isSpine": false},
+    {"id": "N_NAGGAR_CHC", "name": "Naggar health centre", "lat": 32.1180, "lon": 77.1720, "population": 0, "isHospital": true, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_RUMSU", "name": "Rumsu", "lat": 32.1330, "lon": 77.1880, "population": 900, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_HALAN", "name": "Halan", "lat": 32.1700, "lon": 77.1800, "population": 1400, "isHospital": false, "isCritical": true, "isDepot": false, "isSpine": false},
+    {"id": "N_JAGATSUKH", "name": "Jagatsukh", "lat": 32.2000, "lon": 77.2050, "population": 2600, "isHospital": false, "isCritical": true, "isDepot": false, "isSpine": false},
+    {"id": "N_J_LEFT_BANK", "name": "Left bank junction", "lat": 32.0450, "lon": 77.1650, "population": 0, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_JANA", "name": "Jana", "lat": 32.0700, "lon": 77.2150, "population": 700, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_BIJLI", "name": "Bijli Mahadev", "lat": 31.9200, "lon": 77.1700, "population": 1100, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false},
+    {"id": "N_BANDROL", "name": "Bandrol", "lat": 31.9900, "lon": 77.1000, "population": 800, "isHospital": false, "isCritical": false, "isDepot": false, "isSpine": false}
+  ],
+  "edges": [
+    {"id": "E_SPINE_BHUNTAR_KULLU", "u": "N_BHUNTAR", "v": "N_KULLU", "name": "Valley road Bhuntar-Kullu", "aliases": [], "lengthKm": 10.5, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_SPINE_KULLU_HOSP", "u": "N_KULLU", "v": "N_KULLU_HOSP", "name": "Kullu hospital road", "aliases": [], "lengthKm": 0.4, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_SPINE_KULLU_RAISON", "u": "N_KULLU", "v": "N_RAISON", "name": "Valley road Kullu-Raison", "aliases": [], "lengthKm": 10.0, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_SPINE_RAISON_KATRAIN", "u": "N_RAISON", "v": "N_KATRAIN", "name": "Valley road Raison-Katrain", "aliases": [], "lengthKm": 6.0, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_SPINE_KATRAIN_PATLIKUHAL", "u": "N_KATRAIN", "v": "N_PATLIKUHAL", "name": "Valley road Katrain-Patlikuhal", "aliases": [], "lengthKm": 2.5, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_SPINE_PATLIKUHAL_MANALI", "u": "N_PATLIKUHAL", "v": "N_MANALI", "name": "Valley road Patlikuhal-Manali", "aliases": [], "lengthKm": 17.0, "clearTimeHours": 0.5, "isSpine": true, "osmWayIds": []},
+    {"id": "E_PATLIKUHAL_BRIDGE", "u": "N_PATLIKUHAL", "v": "N_J_NAGGAR_BRIDGE", "name": "Patlikuhal bridge road", "aliases": ["Patlikuhal pul", "पतलीकूहल पुल"], "lengthKm": 1.2, "clearTimeHours": 1.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_BRIDGE_NAGGAR", "u": "N_J_NAGGAR_BRIDGE", "v": "N_NAGGAR", "name": "Naggar link road", "aliases": ["Naggar road", "नग्गर लिंक रोड", "नग्गर रोड"], "lengthKm": 4.5, "clearTimeHours": 2.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_NAGGAR_CHC", "u": "N_NAGGAR", "v": "N_NAGGAR_CHC", "name": "Naggar hospital road", "aliases": ["Naggar aspatal road", "नग्गर अस्पताल रोड"], "lengthKm": 0.6, "clearTimeHours": 0.5, "isSpine": false, "osmWayIds": []},
+    {"id": "E_NAGGAR_RUMSU", "u": "N_NAGGAR", "v": "N_RUMSU", "name": "Naggar-Rumsu road", "aliases": ["Rumsu road", "रुमसू रोड"], "lengthKm": 3.0, "clearTimeHours": 1.5, "isSpine": false, "osmWayIds": []},
+    {"id": "E_RUMSU_HALAN", "u": "N_RUMSU", "v": "N_HALAN", "name": "Rumsu-Halan road", "aliases": ["Halan road", "हलाण रोड"], "lengthKm": 6.0, "clearTimeHours": 2.5, "isSpine": false, "osmWayIds": []},
+    {"id": "E_HALAN_JAGATSUKH", "u": "N_HALAN", "v": "N_JAGATSUKH", "name": "Halan-Jagatsukh road", "aliases": ["Jagatsukh upper road", "जगतसुख रोड"], "lengthKm": 5.0, "clearTimeHours": 2.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_JAGATSUKH_MANALI", "u": "N_JAGATSUKH", "v": "N_MANALI", "name": "Jagatsukh-Manali road", "aliases": ["Jagatsukh road", "जगतसुख मनाली रोड"], "lengthKm": 6.0, "clearTimeHours": 1.5, "isSpine": false, "osmWayIds": []},
+    {"id": "E_NAGGAR_JANA", "u": "N_NAGGAR", "v": "N_JANA", "name": "Naggar-Jana road", "aliases": ["Jana road", "जाणा रोड"], "lengthKm": 8.0, "clearTimeHours": 3.5, "isSpine": false, "osmWayIds": []},
+    {"id": "E_RAISON_LEFTBANK", "u": "N_RAISON", "v": "N_J_LEFT_BANK", "name": "Raison bridge road", "aliases": ["Raison pul", "रायसन पुल"], "lengthKm": 2.5, "clearTimeHours": 1.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_LEFTBANK_JANA", "u": "N_J_LEFT_BANK", "v": "N_JANA", "name": "Left bank-Jana road", "aliases": ["Jana lower road", "जाणा नीचे वाली रोड"], "lengthKm": 7.0, "clearTimeHours": 3.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_BHUNTAR_BIJLI", "u": "N_BHUNTAR", "v": "N_BIJLI", "name": "Bijli Mahadev road", "aliases": ["Bijli road", "बिजली महादेव रोड"], "lengthKm": 11.0, "clearTimeHours": 4.0, "isSpine": false, "osmWayIds": []},
+    {"id": "E_KULLU_BANDROL", "u": "N_KULLU", "v": "N_BANDROL", "name": "Bandrol road", "aliases": ["Bandrol link", "बंदरोल रोड"], "lengthKm": 5.0, "clearTimeHours": 2.0, "isSpine": false, "osmWayIds": []}
+  ],
+  "machines": [
+    {"id": "DOZER-01", "aliases": ["dozer", "डोज़र"], "type": "DOZER", "startNode": "N_KULLU", "speedKmh": 12},
+    {"id": "JCB-01", "aliases": ["JCB 1", "जेसीबी एक"], "type": "JCB", "startNode": "N_KULLU", "speedKmh": 20},
+    {"id": "JCB-02", "aliases": ["JCB 2", "जेसीबी दो"], "type": "JCB", "startNode": "N_KULLU", "speedKmh": 20},
+    {"id": "JCB-03", "aliases": ["JCB 3", "जेसीबी तीन"], "type": "JCB", "startNode": "N_MANALI", "speedKmh": 20},
+    {"id": "JCB-05", "aliases": ["JCB 5", "जेसीबी पांच"], "type": "JCB", "startNode": "N_MANALI", "speedKmh": 20}
+  ]
+}

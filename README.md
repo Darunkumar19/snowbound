@@ -27,6 +27,51 @@ Built for WeMakeDevs x AWS Winter Hacks 2026 by team Ascend. Work started on 17 
 | `backend/` | AWS SAM app (`template.yaml`, Lambdas, Step Functions) | B |
 | `frontend/` | Map dashboard (Leaflet + OpenFreeMap, Amplify Hosting) | C |
 | `scripts/` | One-off helpers (vocabulary upload, seeding) | B |
+| `samples/` | The three demo crew voice clips (recorded by the team) | B |
+
+## Run locally (no AWS needed)
+
+Python 3.12+.
+
+```bash
+python -m pip install pytest
+python -m pytest                      # unit tests, incl. API shapes vs contracts/
+python benchmark/run.py --quick       # smoke run only, never publish it
+python benchmark/run.py --find-demo   # tuning seeds where Engine A beats B and C
+python benchmark/run.py               # full run: tune k on 0-49, report on 1000-1099
+```
+
+Commit `benchmark/closure_rules.md` before the first full benchmark run.
+
+## Deploy (ap-south-1)
+
+Needs AWS CLI, SAM CLI and Python 3.12.
+
+```bash
+python scripts/build_layer.py        # copies snowbound_core/ into backend/.layer/
+cd backend
+sam build
+sam deploy --guided --region ap-south-1 --stack-name snowbound \
+  --parameter-overrides BedrockModelId=apac.amazon.nova-lite-v1:0 AllowedOrigin=*
+cd ..
+scripts/upload_samples.sh snowbound   # after recording samples/*.webm
+scripts/sync_frontend.sh snowbound    # writes frontend/config.js + frontend/graph.json
+```
+
+Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
+`AllowedOrigin=<the Amplify URL>`. If the first deploy rejects the per-route throttling
+(`RouteSettings`), comment that block out, deploy, then restore it and deploy again.
+
+## Skeleton status
+
+- `snowbound_core/data/kullu_valley_graph.json` is **placeholder data** (approximate
+  coordinates, invented populations). Replace it with the OSM-based graph.
+- Pick the demo storm with `--find-demo` once the real graph is in. On the placeholder
+  graph the default seed (7) is a tie between all engines. The sample clips must name
+  roads that are blocked in the chosen storm.
+- `bedrock:InvokeModel` is allowed on `*`; narrow it once the model ID is confirmed.
+- The map uses CARTO raster tiles with Leaflet; swap to OpenFreeMap if we add a vector
+  tile plugin.
 
 ## AWS setup checks (region ap-south-1, Mumbai)
 

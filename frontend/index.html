@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snowbound - snow-clearing dispatch</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Snowbound</h1>
+    <span class="sub">Which blocked road first, so fewer villages stay cut off from a hospital</span>
+    <button id="reset" class="ghost">Reset demo</button>
+  </header>
+
+  <main>
+    <div id="map" aria-label="Map of roads, villages and machines"></div>
+
+    <aside>
+      <section class="card" id="status-card">
+        <h2>Status</h2>
+        <p id="status">Loading...</p>
+        <p id="pending" class="muted"></p>
+      </section>
+
+      <section class="card" id="plan-card">
+        <h2>Plan</h2>
+        <div id="plan"><p class="muted">No plan yet.</p></div>
+        <div class="row">
+          <button id="make-plan">Make plan</button>
+          <button id="approve" disabled>Approve</button>
+          <button id="reject" class="ghost" disabled>Reject</button>
+        </div>
+        <label class="muted"><input type="checkbox" id="demo-timeout" checked> Demo: 30 s approval window (otherwise 15 min)</label>
+      </section>
+
+      <section class="card" id="voice-card">
+        <h2>Crew voice note (Hindi)</h2>
+        <div class="row">
+          <button id="record">Record</button>
+          <button id="stop" class="ghost" disabled>Stop &amp; send</button>
+        </div>
+        <div class="row">
+          <button class="ghost sample" data-sample="cleared">Sample: road cleared</button>
+          <button class="ghost sample" data-sample="broken">Sample: JCB broken</button>
+          <button class="ghost sample" data-sample="unclear">Sample: unclear</button>
+        </div>
+        <ul id="notes" class="feed"></ul>
+      </section>
+
+      <section class="card" id="replay-card">
+        <h2>Replay (simulated clock)</h2>
+        <div class="row">
+          <select id="replay-engine" aria-label="Engine">
+            <option value="A">A - Snowbound</option>
+            <option value="B">B - Nearest-first</option>
+            <option value="C">C - Highest population first</option>
+          </select>
+          <button id="replay">Run replay</button>
+        </div>
+        <p id="replay-result" class="muted"></p>
+      </section>
+
+      <section class="card" id="bench-card">
+        <h2>Benchmark</h2>
+        <div id="bench"><p class="muted">Not published yet.</p></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    Simulated storms on placeholder data. Road data: OpenStreetMap contributors. Populations approximate.
+    Not an official tool; a human approves every plan.
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

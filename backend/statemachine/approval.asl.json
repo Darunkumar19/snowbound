@@ -1,0 +1,79 @@
+{
+  "Comment": "Snowbound plan approval: wait for a human, then apply, reject or escalate on timeout.",
+  "StartAt": "WaitForDecision",
+  "States": {
+    "WaitForDecision": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${TokenFunctionArn}",
+        "Payload": {
+          "sessionId.$": "$.sessionId",
+          "planId.$": "$.planId",
+          "taskToken.$": "$$.Task.Token",
+          "executionArn.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSecondsPath": "$.approvalTimeoutSeconds",
+      "ResultPath": "$.decision",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.Timeout"],
+          "ResultPath": "$.error",
+          "Next": "Escalate"
+        }
+      ],
+      "Next": "Route"
+    },
+    "Route": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.decision.decision",
+          "StringEquals": "APPROVE",
+          "Next": "Apply"
+        }
+      ],
+      "Default": "Reject"
+    },
+    "Apply": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${OutcomeFunctionArn}",
+        "Payload": {
+          "sessionId.$": "$.sessionId",
+          "planId.$": "$.planId",
+          "action": "APPLY"
+        }
+      },
+      "End": true
+    },
+    "Reject": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${OutcomeFunctionArn}",
+        "Payload": {
+          "sessionId.$": "$.sessionId",
+          "planId.$": "$.planId",
+          "action": "REJECT"
+        }
+      },
+      "End": true
+    },
+    "Escalate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${OutcomeFunctionArn}",
+        "Payload": {
+          "sessionId.$": "$.sessionId",
+          "planId.$": "$.planId",
+          "action": "ESCALATE"
+        }
+      },
+      "End": true
+    }
+  }
+}

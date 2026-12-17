@@ -1,0 +1,177 @@
+"""HTTP API: one Lambda, routed by routeKey (plan section 8)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+
+from snowbound_core import aws, ids
+from snowbound_core.benchmark import load_published_results
+from snowbound_core.graph import load_default_graph
+from snowbound_core.simulator import simulate
+from snowbound_core.state import demo_storm
+from snowbound_core.views import public_plan, state_view
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+
+SAMPLES = {
+    "cleared": "samples/naggar_cleared.webm",
+    "broken": "samples/jcb03_broken.webm",
+    "unclear": "samples/unclear.webm",
+}
+
+
+def respond(status: int, body: object) -> dict:
+    return {
+        "statusCode": status,
+        "headers": {"content-type": "application/json", "cache-control": "no-store"},
+        "body": json.dumps(body),
+    }
+
+
+def _header(event: dict, name: str):
+    return (event.get("headers") or {}).get(name)
+
+
+def _body(event: dict) -> dict:
+    raw = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode("utf-8")
+    if not raw:
+        return {}
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("body must be a JSON object")
+    return data
+
+
+def _save_timeout(event: dict, sid: str) -> None:
+    value = _header(event, "x-demo-timeout")
+    if value is not None:
+        aws.set_approval_timeout(sid, value)
+
+
+# ------------------------------------------------------------------ routes
+
+
+def get_state(sid: str, event: dict) -> dict:
+    state = aws.get_or_create_state(sid)
+    now = aws.now_ms()
+    plans = aws.latest_items(sid, "PLAN#", limit=1)
+    notes = aws.latest_items(sid, "NOTE#", limit=5)
+    events = aws.latest_items(sid, "EVENT#", limit=5)
+    current = aws.get_plan(sid, state["currentPlanId"]) if state.get("currentPlanId") else (plans[0] if plans else None)
+    body = state_view(load_default_graph(), sid, state, now, current, notes, events, load_published_results())
+    return respond(200, body)
+
+
+def post_reset(sid: str, event: dict) -> dict:
+    state = aws.reset_session(sid)
+    return respond(200, {"ok": True, "stormSeed": state["stormSeed"]})
+
+
+def post_replay(sid: str, event: dict) -> dict:
+    """Simulated replay of the demo storm, A vs B vs C, on a simulated clock."""
+    graph = load_default_graph()
+    storm = demo_storm(graph)
+    out = {}
+    for engine in ("A", "B", "C"):
+        r = simulate(graph, storm, engine)
+        out[engine] = {
+            "personHoursCutOff": None if r.stalled else round(r.person_hours, 1),
+            "hoursToAccessRestored": None if r.stalled else round(r.hours_to_restored, 2),
+            "stalled": r.stalled,
+            "frames": [f.to_dict() for f in r.frames],
+        }
+    return respond(200, {"stormSeed": storm.seed, "simulated": True, "engines": out})
+
+
+def post_plans(sid: str, event: dict) -> dict:
+    aws.get_or_create_state(sid)
+    _save_timeout(event, sid)
+    plan = aws.plan_and_start(sid, ids.manual_plan_id(), trigger="MANUAL")
+    if plan is None:
+        return respond(409, {"error": "could not create plan"})
+    return respond(201, public_plan(plan))
+
+
+def post_upload_url(sid: str, event: dict) -> dict:
+    body = _body(event)
+    content_type = (body.get("contentType") or "").split(";")[0].strip().lower()
+    if content_type not in aws.MEDIA_FORMATS:
+        return respond(400, {"error": "unsupported audio type", "allowed": sorted(aws.MEDIA_FORMATS)})
+    aws.get_or_create_state(sid)
+    return respond(200, aws.presigned_upload(sid, ids.new_event_id(), content_type))
+
+
+def post_voice_update(sid: str, event: dict) -> dict:
+    body = _body(event)
+    state = aws.get_or_create_state(sid)
+    _save_timeout(event, sid)
+    if body.get("source") == "sample":
+        sample = SAMPLES.get(body.get("sample"))
+        if sample is None:
+            return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
+        event_id = ids.new_event_id()
+        key = aws.upload_key(sid, event_id, "webm")
+        aws.copy_sample(sample, key)
+    else:
+        event_id = body.get("eventId")
+        key = body.get("key")
+        if not ids.valid_event_id(event_id) or not isinstance(key, str):
+            return respond(400, {"error": "eventId and key are required"})
+        if not key.startswith(f"uploads/{sid}/{event_id}."):
+            return respond(400, {"error": "key does not belong to this session and event"})
+        size = aws.upload_size(key)
+        if size is None:
+            return respond(404, {"error": "upload not found"})
+        if size > aws.MAX_UPLOAD_BYTES:
+            return respond(413, {"error": "audio too large"})
+    if ids.event_epoch_ms(event_id) < int(state.get("lastResetAt", 0)):
+        return respond(409, {"error": "upload is older than the last reset"})
+    try:
+        aws.start_transcription(sid, event_id, key)
+    except aws.ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConflictException":
+            return respond(409, {"error": "this voice note is already being processed"})
+        raise
+    aws.add_pending_job(sid, event_id)
+    return respond(202, {"eventId": event_id, "status": "TRANSCRIBING"})
+
+
+def post_decision(sid: str, event: dict) -> dict:
+    plan_id = (event.get("pathParameters") or {}).get("id")
+    if not ids.valid_plan_id(plan_id):
+        return respond(400, {"error": "bad plan id"})
+    body = _body(event)
+    status, payload = aws.decide(sid, plan_id, str(body.get("decision", "")).upper())
+    return respond(status, payload)
+
+
+ROUTES = {
+    "GET /state": get_state,
+    "POST /session/reset": post_reset,
+    "POST /replay/run": post_replay,
+    "POST /plans": post_plans,
+    "POST /upload-url": post_upload_url,
+    "POST /voice-update": post_voice_update,
+    "POST /plans/{id}/decision": post_decision,
+}
+
+
+def handler(event, context):
+    route = ROUTES.get(event.get("routeKey", ""))
+    if route is None:
+        return respond(404, {"error": "not found"})
+    sid = _header(event, "x-session-id")
+    if not ids.valid_session(sid):
+        return respond(400, {"error": "x-session-id must be a lowercase UUID v4"})
+    try:
+        return route(sid, event)
+    except (ValueError, json.JSONDecodeError) as exc:
+        return respond(400, {"error": str(exc)[:200]})
+    except Exception:  # noqa: BLE001 - never leak internals to the browser
+        log.exception("unhandled error on %s", event.get("routeKey"))
+        return respond(500, {"error": "internal error"})
