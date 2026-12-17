@@ -1,0 +1,15 @@
+{
+  "planId": "p-1734400000000-a1b2c3",
+  "trigger": "EVENT",
+  "triggerEventId": "1734400000000-a1b2c3",
+  "engine": "A",
+  "plannedAt": "2026-12-18T06:00:00+05:30",
+  "status": "PENDING",
+  "assignments": [
+    {"machineId": "JCB-03", "edgeId": "E_NAGGAR_PATLIKUHAL",
+     "etaStartMin": 25, "etaClearedMin": 175,
+     "reconnects": ["N_NAGGAR"], "marginalPopulation": 3200, "score": 14.2}
+  ],
+  "idleMachines": [],
+  "metrics": {"personHoursCutOff": 41250, "hoursToAccessRestored": 9.5}
+}

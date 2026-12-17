@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "nodes": [
+    {"id": "N_NAGGAR", "name": "Naggar", "lat": 32.115, "lon": 77.168, "population": 3200,
+     "isHospital": false, "isCritical": true, "isDepot": false, "isSpine": false}
+  ],
+  "edges": [
+    {"id": "E_NAGGAR_PATLIKUHAL", "u": "N_PATLIKUHAL", "v": "N_NAGGAR",
+     "name": "Naggar link road", "aliases": ["Naggar road", "नग्गर लिंक रोड"],
+     "lengthKm": 6.2, "clearTimeHours": 2.5, "isSpine": false, "osmWayIds": [123456]}
+  ],
+  "machines": [
+    {"id": "JCB-03", "aliases": ["JCB 3", "जेसीबी तीन"], "type": "JCB",
+     "startNode": "N_DEPOT_KULLU", "speedKmh": 20}
+  ]
+}

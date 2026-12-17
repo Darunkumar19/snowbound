@@ -1,0 +1,17 @@
+{
+  "sessionId": "uuid-v4",
+  "blockedEdges": ["E_NAGGAR_PATLIKUHAL"],
+  "machines": [{"id": "JCB-03", "status": "ASSIGNED", "atNode": "N_PATLIKUHAL", "edgeId": "E_NAGGAR_PATLIKUHAL"}],
+  "cutOffVillages": ["N_NAGGAR"],
+  "pendingVoiceJobs": ["1734400000000-a1b2c3"],
+  "replanPending": false,
+  "currentPlan": { "...": "plan contract above, plus approvalDeadline" },
+  "notes": [{"ts": "2026-12-18T06:05:00+05:30", "kind": "UNCLEAR", "message": "could not understand crew note", "transcriptHi": "..."}],
+  "events": [{"eventId": "...", "roadId": "E_...", "machineId": "JCB-03", "status": "CLEARED"}],
+  "benchmark": {
+    "commit": "abc1234", "testSeeds": 100,
+    "personHoursCutOff": {"vsB": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}, "vsC": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}},
+    "hoursToAccessRestored": {"vsB": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}, "vsC": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}}
+  },
+  "lastResetAt": "..."
+}
