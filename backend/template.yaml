@@ -9,7 +9,12 @@ Parameters:
     Description: Dashboard origin for CORS. Set to the Amplify URL after the first deploy.
   BedrockModelId:
     Type: String
-    Description: Bedrock model or inference profile id enabled in this account (check on Day 1).
+    Default: apac.amazon.nova-lite-v1:0
+    AllowedValues: [apac.amazon.nova-lite-v1:0]
+    Description: >-
+      Bedrock inference profile for Nova Lite. Nova Lite has no in-Region endpoint in
+      ap-south-1, only this APAC profile. The IAM policy on ExtractFunction allows this
+      profile and nothing else, so changing the model means changing that policy too.
   VocabularyName:
     Type: String
     Default: ""
@@ -158,10 +163,30 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3ReadPolicy: { BucketName: !Ref AudioBucket }
         - Statement:
-            # TODO: narrow to the model / inference-profile ARNs once the model is chosen.
+            # Nova Lite through the APAC inference profile only (plan section 9 item 19).
+            # Converse needs bedrock:InvokeModel. A cross-Region call needs permission on
+            # the profile ARN and on the model in every destination Region. Destinations
+            # when called from ap-south-1, per the Nova Lite model card (checked 18 Dec 2026):
+            # ap-northeast-1, ap-northeast-2, ap-northeast-3, ap-south-1, ap-southeast-1,
+            # ap-southeast-2. Confirm with:
+            #   aws bedrock get-inference-profile --region ap-south-1 \
+            #     --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query 'models[].modelArn'
             - Effect: Allow
               Action: [bedrock:InvokeModel]
-              Resource: "*"
+              Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}"
+            # The model ARNs are usable only through that profile, never called directly.
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-northeast-1::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-northeast-2::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-northeast-3::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-south-1::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-southeast-1::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0"
+              Condition:
+                StringLike:
+                  bedrock:InferenceProfileArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}"
       Events:
         TranscribeDone:
           Type: EventBridgeRule
