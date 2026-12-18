@@ -31,6 +31,15 @@ An alpine emergency operations screen: the topographic map is the centrepiece, t
 
 Cut-off villages are a hollow crimson ring; connected villages are a filled emerald dot. Shape carries the meaning, so red/green colour blindness does not hide it. Body text is always `--ink` or `--ink-2`.
 
+### Dark mode
+
+Same slate family, inverted: canvas #020617, panel #0F172A, inset #1E293B, ink #F1F5F9.
+Status colours step one shade brighter (crimson #F87171, amber #FBBF24, emerald #34D399,
+steel #60A5FA) so they keep 4.5:1 on the panel, and text on them turns dark. The basemap
+switches to OpenFreeMap `dark`. The page follows the system setting until someone presses
+the sun/moon button; that choice is kept in localStorage. Road colours are CSS classes
+(`rd-line`, `rd-casing`, ...) reading the tokens, so switching needs no repaint.
+
 ## 2. Layout
 
 ```

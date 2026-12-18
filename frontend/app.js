@@ -68,12 +68,16 @@ const TILE_ATTRIBUTION =
   '<a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> ' +
   'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> (ODbL)';
 
+let basemap = null;
+let shownStyle = null;
+const basemapStyle = () => `https://tiles.openfreemap.org/styles/${document.documentElement.dataset.theme === "dark" ? "dark" : "positron"}`;
+
 // OpenFreeMap serves vector tiles, drawn by MapLibre GL through the Leaflet bridge.
 // If WebGL or the bridge is missing, the roads still draw on the paper background.
 try {
   if (L.maplibreGL && window.maplibregl && maplibregl.supported?.() !== false) {
-    L.maplibreGL({
-      style: "https://tiles.openfreemap.org/styles/positron",
+    basemap = L.maplibreGL({
+      style: (shownStyle = basemapStyle()),
       attributionControl: { customAttribution: TILE_ATTRIBUTION },
     }).addTo(map);
   } else {
@@ -86,7 +90,6 @@ try {
 
 map.createPane("roads").style.zIndex = 410;
 map.createPane("links").style.zIndex = 420;
-const COLORS = { road: "#94A3B8", crimson: "#DC2626", steel: "#1D4ED8" };
 const edgeLayers = {};   // id -> { casing, line, dash }
 const nodeMarkers = {};  // id -> marker
 const machineLayer = L.layerGroup().addTo(map);
@@ -155,9 +158,9 @@ async function loadGraph() {
     const a = graph.nodeById[e.u], b = graph.nodeById[e.v];
     const ll = shapes[e.id] || [[a.lat, a.lon], [b.lat, b.lon]];
     const w = e.isSpine ? 6 : 4;
-    const casing = L.polyline(ll, { pane: "roads", weight: w + 4, color: "#FFFFFF", opacity: 0.95, interactive: false }).addTo(map);
-    const line = L.polyline(ll, { pane: "roads", weight: w, color: COLORS.road, lineCap: "round" }).addTo(map);
-    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 3), color: COLORS.steel, dashArray: "7 7", interactive: false });
+    const casing = L.polyline(ll, { pane: "roads", weight: w + 4, opacity: 0.95, className: "rd-casing", interactive: false }).addTo(map);
+    const line = L.polyline(ll, { pane: "roads", weight: w, className: "rd-line", lineCap: "round" }).addTo(map);
+    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 3), className: "rd-dash", dashArray: "7 7", interactive: false });
     line.bindTooltip(`${e.name} - ${e.lengthKm} km`, { sticky: true });
     edgeLayers[e.id] = { casing, line, dash, w };
   }
@@ -203,7 +206,8 @@ function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {
   const b = new Set(blocked), a = new Set(assignedEdges), c = new Set(cutOff);
   for (const [id, L_] of Object.entries(edgeLayers)) {
     const isBlocked = b.has(id) || a.has(id);
-    L_.line.setStyle({ color: isBlocked ? COLORS.crimson : COLORS.road, weight: isBlocked ? L_.w + 2 : L_.w });
+    L_.line.setStyle({ weight: isBlocked ? L_.w + 2 : L_.w });
+    L_.line.getElement()?.classList.toggle("blocked", isBlocked);
     if (a.has(id)) L_.dash.addTo(map); else L_.dash.remove();
   }
   for (const n of graph.nodes) {
@@ -236,7 +240,7 @@ function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {
     const e = info.edgeId && graph.edgeById[info.edgeId];
     machineMarkers[mid].unbindTooltip().bindTooltip(e ? `${mid} assigned to ${e.name}` : mid);
     // Leader line to the assigned road. Not animated: live ETAs are estimates, not tracking.
-    if (e && !animate) L.polyline([pos, edgeMid(e)], { pane: "links", color: COLORS.steel, weight: 1.5, dashArray: "2 5", interactive: false }).addTo(linkLayer);
+    if (e && !animate) L.polyline([pos, edgeMid(e)], { pane: "links", className: "rd-link", weight: 1.5, dashArray: "2 5", interactive: false }).addTo(linkLayer);
   }
   for (const mid of Object.keys(machineMarkers)) {
     if (!seen.has(mid)) { machineLayer.removeLayer(machineMarkers[mid]); delete machineMarkers[mid]; }
@@ -651,6 +655,27 @@ async function act(fn, button, busyText) {
 $("make-plan").onclick = (e) => act(() => api("POST", "/plans"), e.currentTarget, "Planning...");
 $("approve").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan.planId}/decision`, { decision: "APPROVE" }), e.currentTarget, "Approving...");
 $("reject").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan.planId}/decision`, { decision: "REJECT" }), e.currentTarget, "Rejecting...");
+// Theme: index.html sets it before paint; the button stores a choice, otherwise follow the system.
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const dark = theme === "dark";
+  const btn = $("theme");
+  btn.setAttribute("aria-pressed", String(dark));
+  btn.setAttribute("aria-label", dark ? "Light mode" : "Dark mode");
+  btn.title = btn.getAttribute("aria-label");
+  const style = basemapStyle();
+  if (basemap && style !== shownStyle) { shownStyle = style; basemap.getMaplibreMap().setStyle(style); }
+}
+$("theme").onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("snowbound.theme", next);
+  applyTheme(next);
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (m) => {
+  if (!localStorage.getItem("snowbound.theme")) applyTheme(m.matches ? "dark" : "light");
+});
+applyTheme(document.documentElement.dataset.theme);
+
 $("reset").onclick = (e) => act(async () => {
   await api("POST", "/session/reset");
   voice = null; localNotes.length = 0;
