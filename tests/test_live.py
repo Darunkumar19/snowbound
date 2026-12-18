@@ -3,7 +3,7 @@
 import pytest
 
 from snowbound_core import ids
-from snowbound_core.extraction import build_prompt, parse_extraction
+from snowbound_core.extraction import build_prompt, match_update, parse_extraction
 from snowbound_core.graph import load_default_graph
 from snowbound_core.state import (
     REPLAN_MAX_AGE_MS,
@@ -69,6 +69,38 @@ def test_prompt_lists_roads_with_aliases_and_fences_transcript():
 )
 def test_parse_extraction(text, expected):
     assert parse_extraction(text, load_default_graph()) == expected
+
+
+
+def _upd(status, road=None, machine=None):
+    return {"status": status, "road_id": road, "machine_id": machine}
+
+
+@pytest.mark.parametrize(
+    "transcript,expected",
+    [
+        # the three demo clips (samples/README.md)
+        ("नग्गर लिंक रोड खुल गई है, गाड़ियां जा सकती हैं।", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        ("जेसीबी तीन खराब हो गई है, हाइड्रोलिक लीक है।", _upd("MACHINE_BROKEN", machine="JCB-03")),
+        ("हां भाई, ऊपर वाली रोड पे काम चल रहा है।", None),
+        # spellings Transcribe may return
+        ("नग्गर रोड़ खुल गयी", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        ("जेसीबी 3 खराब है", _upd("MACHINE_BROKEN", machine="JCB-03")),
+        ("JCB 3 kharab ho gaya", _upd("MACHINE_BROKEN", machine="JCB-03")),
+        ("Naggar road khul gayi", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        # the longer road name wins over the one inside it
+        ("जरी कसोल रोड बंद है", _upd("BLOCKED", "E_JARI_JMALANA")),
+        ("कसोल रोड बंद है", _upd("BLOCKED", "E_JMALANA_KASOL")),
+        # refuse to guess
+        ("नग्गर रोड अभी नहीं खुली", None),
+        ("नग्गर रोड और सोलंग रोड खुल गई", None),
+        ("नग्गर रोड खुल गई, सोलंग रोड बंद है", None),
+        ("नग्गर रोड पर बंदे काम कर रहे हैं", None),
+        ("", None),
+    ],
+)
+def test_match_update(transcript, expected):
+    assert match_update(load_default_graph(), transcript) == expected
 
 
 # ------------------------------------------------------------------ state

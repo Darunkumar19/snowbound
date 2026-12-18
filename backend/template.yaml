@@ -7,9 +7,15 @@ Parameters:
     Type: String
     Default: "*"
     Description: Dashboard origin for CORS. Set to the Amplify URL after the first deploy.
+  Extractor:
+    Type: String
+    Default: rules
+    AllowedValues: [rules, bedrock]
+    Description: How a transcript becomes a road update. rules matches the graph's aliases in code; bedrock asks BedrockModelId.
   BedrockModelId:
     Type: String
-    Description: Bedrock model or inference profile id enabled in this account (check on Day 1).
+    Default: ""
+    Description: Bedrock model or inference profile id, used only when Extractor is bedrock.
   VocabularyName:
     Type: String
     Default: ""
@@ -153,6 +159,7 @@ Resources:
       Timeout: 60
       Environment:
         Variables:
+          EXTRACTOR: !Ref Extractor
           BEDROCK_MODEL_ID: !Ref BedrockModelId
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }

@@ -146,6 +146,14 @@ def test_bedrock_failure_writes_note_and_clears_pending_job(env):
     assert extract.handler(event, None) == {"skipped": "duplicate"}
 
 
+
+def test_extract_update_uses_rules_unless_bedrock_is_switched_on(monkeypatch):
+    monkeypatch.delenv("EXTRACTOR", raising=False)
+    with mock.patch.object(aws, "bedrock", side_effect=AssertionError("Bedrock must not be called")):
+        assert aws.extract_update("नग्गर रोड खुल गई") == {
+            "status": "CLEARED", "road_id": "E_BRIDGE_NAGGAR", "machine_id": None}
+
+
 # ------------------------------------------------------------------ APPLY (plan item 10)
 
 

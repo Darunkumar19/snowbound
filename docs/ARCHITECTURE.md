@@ -16,8 +16,7 @@ flowchart LR
   S3 --> TR
   TR -->|job COMPLETED / FAILED| EB[EventBridge]
   EB --> EX[Lambda: ExtractStatus]
-  EX -->|transcript + road and machine names| BR[Amazon Bedrock<br/>Nova Lite]
-  BR -->|strict enum JSON| EX
+  EX -.->|optional, EXTRACTOR=bedrock| BR[Amazon Bedrock<br/>Nova Lite]
   EX -->|one transaction: state + EVENT#| DDB
   DDB -->|Streams: INSERT EVENT# only| RP[Lambda: Replan<br/>Engine A]
   API -->|POST /plans| RP
@@ -39,7 +38,8 @@ flowchart LR
 | S3 | Voice clips, transcripts, the three sample clips |
 | Amazon Transcribe | Hindi (`hi-IN`) speech to text, batch job per clip |
 | EventBridge | Delivers the Transcribe COMPLETED or FAILED event |
-| Amazon Bedrock | Nova Lite turns the transcript into `{road_id, machine_id, status}`; output is validated against a fixed set, so the model cannot invent a road |
+| Lambda: ExtractStatus | Turns the transcript into `{road_id, machine_id, status}` by matching the graph's road and machine aliases and a few Hindi status words in code. The answer is validated against the graph, so it cannot invent a road |
+| Amazon Bedrock (optional, off by default) | With `Extractor=bedrock`, Nova Lite does the same classification instead; same validation. Not used in the demo: model access is not enabled on our account |
 | DynamoDB (+ Streams) | Per-session state, plans, events; a new event triggers a re-plan |
 | Step Functions (Standard) | Human approval: callback task, approve, reject, timeout |
 | SAM / CloudFormation | The whole stack is `backend/template.yaml` |

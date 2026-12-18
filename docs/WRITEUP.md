@@ -35,13 +35,16 @@ update, the plan is recomputed, and the engineer approves or rejects the new pla
 ## Where AWS fits
 
 See the diagram and table in [ARCHITECTURE.md](ARCHITECTURE.md): API Gateway, Lambda, S3,
-Transcribe (`hi-IN`), EventBridge, Bedrock (Nova Lite), DynamoDB with Streams, Step Functions
+Transcribe (`hi-IN`), EventBridge, DynamoDB with Streams, Step Functions
 (Standard, callback approval), SAM, and Amplify Hosting, all in `ap-south-1`.
 [Deployed and run end to end: not yet. Update this line after Gate 2.]
 
-Bedrock only classifies the transcript into `{road_id, machine_id, status}`. Its answer is
-checked against the graph's real road and machine IDs, and anything that does not match
-becomes a visible note instead of a change. The planner itself never calls a model.
+The transcript is classified into `{road_id, machine_id, status}` by matching the graph's
+own road and machine names (Hindi and Roman) and a few status words such as खुल गई, बंद and
+खराब. The answer is checked against the graph's real road and machine IDs, and anything
+unclear (no road, two roads, a negation) becomes a visible note instead of a change. No AI
+model is used in the product. The stack can switch this step to Amazon Bedrock
+(`Extractor=bedrock`); we did not use that in the demo.
 
 ## Honest limits
 

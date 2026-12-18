@@ -44,7 +44,7 @@ the sun/moon button; that choice is kept in localStorage. Road colours are CSS c
 
 ```
 +--------------------------------------------------------------------------------+
-| Snowbound   S3 > Transcribe > Bedrock Nova Lite > Step Functions > Plan  [Reset]|
+| Snowbound   S3 > Transcribe > Extract > Step Functions > Plan            [Reset]|
 +------------------------------------------------------+-------------------------+
 | [map title]                                          | 26,714 people cut off   |
 |                                                      | (replay: person-hours   |
@@ -85,7 +85,7 @@ The top of the panel: people cut off from a hospital now (big mono number), with
 ### Crew voice note (the demo moment)
 - Three ways in: **Record** (20 s max), **Upload** an audio file, and **Simulate crew voice note** with the 3 sample clips (road cleared, machine broken, unclear).
 - States: recording (crimson dot and timer), uploading, transcribing (20 to 30 s, with an elapsed-time counter), result.
-- **AWS pipeline strip** under the buttons, so judges see AWS in the video without slides: `S3 upload → Transcribe (hi-IN) → Bedrock extraction → Step Functions approval → Plan updated`. Each step lights from real signals in `GET /state`: the upload returns, the job is in `pendingVoiceJobs`, a crew event or note appears, a plan with this `triggerEventId` is PENDING, then APPROVED. Nothing is animated on a timer.
+- **AWS pipeline strip** under the buttons, so judges see AWS in the video without slides: `S3 upload → Transcribe (hi-IN) → Extract road + status → Step Functions approval → Plan updated`. Each step lights from real signals in `GET /state`: the upload returns, the job is in `pendingVoiceJobs`, a crew event or note appears, a plan with this `triggerEventId` is PENDING, then APPROVED. Nothing is animated on a timer.
 - Result: the Hindi transcript (Devanagari, when the API returns it) and the extracted road, machine and status as three mono fields.
 
 ### Notes feed

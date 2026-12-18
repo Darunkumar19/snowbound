@@ -539,7 +539,7 @@ function renderBench(b) {
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip
 // Each step lights from a real signal in GET /state (docs/DESIGN.md section 3), never from a timer.
 let voice = null; // { eventId, startedAt, label, phase, error }
-const STEPS = ["s3", "transcribe", "bedrock", "sfn", "plan"];
+const STEPS = ["s3", "transcribe", "extract", "sfn", "plan"];
 
 function setPipeline(states, text) {
   for (const li of $("pipeline").children) li.className = states[li.dataset.step] || "";
@@ -562,18 +562,18 @@ function renderVoice(s) {
   const note = !event && (s.notes || []).find((n) => Date.parse(n.ts) >= since && ["UNCLEAR", "NO_CHANGE", "FAILED"].includes(n.kind));
   if (pending || (!event && !note)) {
     voice.phase = "transcribing";
-    return setPipeline({ s3: "done", transcribe: "active" }, ["Transcribing Hindi audio and reading it with Bedrock, ", elapsed, " (usually 20-30 s)"]);
+    return setPipeline({ s3: "done", transcribe: "active" }, ["Transcribing Hindi audio and matching road names, ", elapsed, " (usually 20-30 s)"]);
   }
   voice.phase = "done";
   showVoiceResult(event, note);
   if (note) {
-    const failedAt = note.kind === "FAILED" && /Transcription/i.test(note.message) ? "transcribe" : "bedrock";
+    const failedAt = note.kind === "FAILED" && /Transcription/i.test(note.message) ? "transcribe" : "extract";
     const st = { s3: "done", transcribe: failedAt === "transcribe" ? "stop" : "done" };
-    if (failedAt === "bedrock") st.bedrock = "stop";
+    if (failedAt === "extract") st.extract = "stop";
     return setPipeline(st, note.message);
   }
   const p = s.currentPlan && s.currentPlan.triggerEventId === voice.eventId ? s.currentPlan : null;
-  const st = { s3: "done", transcribe: "done", bedrock: "done" };
+  const st = { s3: "done", transcribe: "done", extract: "done" };
   if (!p) {
     st.sfn = s.replanPending ? "active" : "";
     return setPipeline(st, s.replanPending ? "Crew update saved. Re-planning..." : "Crew update saved.");

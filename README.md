@@ -89,7 +89,8 @@ python scripts/build_layer.py        # copies snowbound_core/ into backend/.laye
 cd backend
 sam build
 sam deploy --guided --region ap-south-1 --stack-name snowbound \
-  --parameter-overrides BedrockModelId=apac.amazon.nova-lite-v1:0 AllowedOrigin=*
+  --parameter-overrides AllowedOrigin=*
+# Optional: Extractor=bedrock BedrockModelId=apac.amazon.nova-lite-v1:0 to classify with Bedrock instead of the rule matcher
 cd ..
 scripts/upload_samples.sh snowbound   # after recording samples/*.webm
 scripts/sync_frontend.sh snowbound    # writes frontend/config.js + frontend/graph.json
@@ -104,7 +105,7 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
 - `snowbound_core/data/kullu_valley_graph.json` is the real graph (see "Graph data" below).
 - Pick the demo storm with `--find-demo` (tuning seeds only). The sample clips must name
   roads that are blocked in the chosen storm.
-- `bedrock:InvokeModel` is allowed on `*`; narrow it once the model ID is confirmed.
+- Crew transcripts are classified by a rule matcher on the graph's aliases (`snowbound_core/extraction.py`). Bedrock is an optional switch (`Extractor=bedrock`); its `bedrock:InvokeModel` permission is on `*` and should be narrowed if it is ever turned on.
 - The map uses OpenFreeMap vector tiles (Positron style) through MapLibre GL and the
   `@maplibre/maplibre-gl-leaflet` bridge. Design rules are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -130,7 +131,7 @@ Fill these in after running each check. Facts marked "docs" were read from AWS d
 | Check | Expected (docs) | Result in our account | Checked by / date |
 |---|---|---|---|
 | Zero spend budget emailing the team | n/a | _todo_ | |
-| Bedrock: Amazon Nova Lite in Mumbai | Not in-region. Use the APAC inference profile `apac.amazon.nova-lite-v1:0` | _todo: works? exact ID shown_ | |
+| Bedrock: Amazon Nova Lite in Mumbai (optional) | Not in-region. Use the APAC inference profile `apac.amazon.nova-lite-v1:0` | Blocked: "Operation not allowed" in the playground, so the demo uses the rule matcher | Deepak, 18 Dec |
 | Bedrock: Nova 2 Lite in Mumbai (optional) | Only via global profile `global.amazon.nova-2-lite-v1:0` | _todo_ | |
 | Bedrock: Hindi test prompt reply quality | n/a | _todo_ | |
 | Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | _todo: finished?_ | |

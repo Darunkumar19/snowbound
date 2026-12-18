@@ -32,7 +32,7 @@
     <ol class="pipeline" id="pipeline" aria-label="AWS pipeline for the latest crew voice note">
       <li data-step="s3"><span class="pl-dot" aria-hidden="true">1</span><b>S3</b><span>upload</span></li>
       <li data-step="transcribe"><span class="pl-dot" aria-hidden="true">2</span><b>Transcribe</b><span>hi-IN</span></li>
-      <li data-step="bedrock"><span class="pl-dot" aria-hidden="true">3</span><b>Bedrock</b><span>Nova Lite</span></li>
+      <li data-step="extract"><span class="pl-dot" aria-hidden="true">3</span><b>Extract</b><span>road + status</span></li>
       <li data-step="sfn"><span class="pl-dot" aria-hidden="true">4</span><b>Step Functions</b><span>approval</span></li>
       <li data-step="plan"><span class="pl-dot" aria-hidden="true">5</span><b>Plan</b><span>dispatched</span></li>
     </ol>

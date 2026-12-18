@@ -25,7 +25,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from . import ids
-from .extraction import build_prompt, parse_extraction
+from .extraction import build_prompt, match_update, parse_extraction
 from .graph import load_default_graph
 from .state import clamp_timeout, initial_state, plan_for_state
 
@@ -621,7 +621,10 @@ def read_transcript(session_id: str, event_id: str) -> str:
 
 
 def extract_update(transcript: str) -> Optional[dict]:
+    """Rule matcher by default; Bedrock only when the stack sets EXTRACTOR=bedrock."""
     graph = load_default_graph()
+    if os.environ.get("EXTRACTOR", "rules") != "bedrock":
+        return match_update(graph, transcript)
     resp = bedrock().converse(
         modelId=env("BEDROCK_MODEL_ID"),
         messages=[{"role": "user", "content": [{"text": build_prompt(graph, transcript)}]}],
