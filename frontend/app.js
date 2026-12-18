@@ -61,7 +61,7 @@ async function api(method, path, body) {
 
 // ------------------------------------------------------------------ map
 let graph = null;
-const map = L.map("map", { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
+const map = L.map("map", { zoomControl: true, attributionControl: true, zoomSnap: 0.25, minZoom: 7, maxBoundsViscosity: 0.8 });
 map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 const TILE_ATTRIBUTION =
   '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> ' +
@@ -193,13 +193,21 @@ function declutter() {
 }
 map.on("zoomend moveend", () => requestAnimationFrame(declutter));
 
+// Padding leaves room for the title and the replay bar, but never more than a share of the
+// map: fixed padding taller than a short map made Leaflet zoom out to the world (or throw).
+let userMoved = false;
 function fitValley() {
-  const pts = graph.nodes.map((n) => [n.lat, n.lon]);
+  const bounds = L.latLngBounds(graph.nodes.map((n) => [n.lat, n.lon]));
+  const { x: w, y: h } = map.getSize();
+  if (w < 50 || h < 50) return; // hidden or collapsed; the resize handler fits again later
   const narrow = window.innerWidth <= 760;
-  map.fitBounds(pts, narrow
-    ? { paddingTopLeft: [24, 48], paddingBottomRight: [24, 150] }
-    : { paddingTopLeft: [60, 60], paddingBottomRight: [60, 150] });
+  const side = Math.min(narrow ? 24 : 60, w * 0.1);
+  const top = Math.min(narrow ? 48 : 60, h * 0.15);
+  const bottom = Math.min(150, h * 0.3);
+  map.setMaxBounds(bounds.pad(1.5));
+  map.fitBounds(bounds, { paddingTopLeft: [side, top], paddingBottomRight: [side, bottom], maxZoom: 13 });
 }
+for (const ev of ["mousedown", "touchstart", "wheel", "keydown"]) map.getContainer().addEventListener(ev, () => { userMoved = true; }, { passive: true });
 
 const machineMarkers = {};
 function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {}) {
@@ -916,10 +924,15 @@ $("panel-toggle").onclick = () => {
   t.title = closed ? "Show panel" : "Hide panel";
   t.querySelector(".sr-only").textContent = t.title;
   map.invalidateSize();
+  if (!userMoved) fitValley();
 };
 
 // ------------------------------------------------------------------ start
-window.addEventListener("resize", () => graph && map.invalidateSize());
+window.addEventListener("resize", () => {
+  if (!graph) return;
+  map.invalidateSize();
+  if (!userMoved) fitValley(); // keep the valley framed until someone pans or zooms by hand
+});
 if (window.innerWidth <= 860) $("legend").open = false; // phones: legend starts folded so the map stays visible
 $("fixture-tag").hidden = !FIXTURE;
 if (!API && !FIXTURE) {
