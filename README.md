@@ -55,13 +55,30 @@ to Pulga). 33 roads can close in a simulated storm; the highway spine never clos
 |---|---|---|
 | Road lengths, `osmWayIds` | OpenStreetMap (ODbL), via Overture Maps release 2026-12-16.0 on AWS Open Data; routed between the chosen end points | Measured |
 | Village points | OSM place nodes | Measured |
-| Populations (28 villages, 35,146 people) | Census 2011 village totals mapped by name | Approximate; not yet checked against the official Primary Census Abstract |
+| Populations (25 villages, 35,146 people) | Census 2011 village totals mapped by name | Approximate; not yet checked against the official Primary Census Abstract |
 | Hospitals: DH Kullu, CH Manali, CHC Jari | NHM Himachal delivery-points list (10 Oct 2023) | Placed on the town point; "Jari" is our reading of a scanned list, unconfirmed |
 | `isCritical` (Burwa, Malana) | OSM-mapped school buildings | Approximate; OSM school coverage is sparse |
 | `clearTimeHours` = 0.5 + 0.35 h/km, depots, machines | none | Modelling assumptions |
 
 Per-node and per-road sources are in `snowbound_core/data/kullu_valley_sources.json`.
 `frontend/kullu_valley_roads.geojson` holds the real road shapes for the map.
+
+## Benchmark result (measured in simulation)
+
+100 simulated storms (seeds 1000-1099) on this graph with the rules in
+`benchmark/closure_rules.md`; k = 0.2, tuned on seeds 0-49 only. Lower is better.
+Full numbers, losing seeds included: `snowbound_core/data/benchmark_results.json`.
+
+| Metric | A (Snowbound) mean | Baseline mean | A wins | Ties | A loses |
+|---|---|---|---|---|---|
+| Person-hours cut off, vs B (nearest-first) | 116,122 | 130,296 | 86 | 4 | 10 |
+| Person-hours cut off, vs C (largest village first) | 116,122 | 122,802 | 69 | 16 | 15 |
+| Hours until no village is cut off, vs B | 13.7 | 14.0 | 33 | 43 | 24 |
+| Hours until no village is cut off, vs C | 13.7 | 13.9 | 22 | 64 | 14 |
+
+Engine A's heuristic targets person-hours, not the time until the last village is
+reconnected, and on that second metric it is close to both baselines. The result holds for
+this graph and these closure rules only.
 
 ## Deploy (ap-south-1)
 
