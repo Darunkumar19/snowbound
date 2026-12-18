@@ -108,8 +108,8 @@ function villageIcon(n, cut, flip) {
   const label = el("div", undefined, "mk-label");
   label.style.transform = `translate(${size / 2 + 5}px, -50%)`;
   label.append(document.createTextNode(n.name));
-  if (cut) label.append(el("span", "CUT OFF", "cut-tag"));
-  label.append(el("span", `${fmt(n.population)} people`, "pop"));
+  // "cut off" is written out as well as drawn (ring), so it never relies on colour alone
+  label.append(el("span", cut ? `${fmt(n.population)} cut off` : `${fmt(n.population)} people`, cut ? "pop cut" : "pop"));
   // Bigger villages win ties inside a tier, so a cluster (Manali) shows its largest names.
   label.dataset.prio = (cut ? LABEL_PRIO.cutVillage : LABEL_PRIO.village) + n.population / 1e6;
   root.append(shape, label);
@@ -265,8 +265,30 @@ let replaying = false;
 const localNotes = []; // client-side notes (errors, dropped uploads); never sent anywhere
 
 const popOf = (ids) => ids.reduce((t, id) => t + (graph.nodeById[id]?.population || 0), 0);
+let shownPeople = null, tweenId = 0;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// Counts the headline from its last value to the new one; the first load counts up from zero.
+function tweenPeople(to) {
+  const node = $("hl-people");
+  const from = shownPeople == null ? 0 : shownPeople;
+  shownPeople = to;
+  if (reducedMotion.matches || from === to) { node.textContent = fmt(to); return; }
+  const id = ++tweenId, t0 = performance.now(), dur = from === 0 ? 900 : 450;
+  const step = (now) => {
+    if (id !== tweenId) return;
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    node.textContent = fmt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function setHeadline(people, villages, roads) {
-  $("hl-people").textContent = fmt(people);
+  tweenPeople(people);
+  const total = graph.nodes.reduce((t, n) => t + (n.isHospital ? 0 : n.population || 0), 0);
+  $("hl-total").textContent = fmt(total);
+  $("kpi-bar-cut").style.width = `${total ? (100 * people) / total : 0}%`;
+  $("kpi-bar").setAttribute("aria-label", `${Math.round((100 * people) / (total || 1))}% of the valley's village population cut off`);
   document.querySelector(".kpi").classList.toggle("zero", people === 0);
   $("hl-villages").textContent = villages;
   $("hl-roads").textContent = roads;
@@ -799,15 +821,20 @@ function pause() {
 function renderReplayResult() {
   const r = replayRun.result;
   const box = $("replay-result");
-  box.replaceChildren();
+  box.replaceChildren(el("span", "Person-hours cut off over the whole storm, lower is better", "cmp-title"));
   const scored = ["A", "B", "C"].filter((k) => r.engines[k].personHoursCutOff != null);
   const best = scored.length ? scored.reduce((a, b) => (r.engines[a].personHoursCutOff <= r.engines[b].personHoursCutOff ? a : b)) : null;
-  box.append(document.createTextNode("Person-hours cut off, whole storm: "));
-  ["A", "B", "C"].forEach((k, i) => {
-    if (i) box.append(document.createTextNode(", "));
+  const max = Math.max(...scored.map((k) => r.engines[k].personHoursCutOff), 1);
+  for (const k of ["A", "B", "C"]) {
     const v = r.engines[k].personHoursCutOff;
-    box.append(document.createTextNode(`${ENGINE_NAMES[k]} `), el("span", v == null ? "stalled" : fmt(v), k === best ? "num win" : "num"));
-  });
+    const row = el("div", undefined, `cmp-row${k === best ? " win" : ""}${k === replayEngine ? " current" : ""}`);
+    const track = el("div", undefined, "cmp-track");
+    const bar = el("span");
+    bar.style.width = `${v == null ? 100 : (100 * v) / max}%`;
+    track.append(bar);
+    row.append(el("span", ENGINE_NAMES[k], "name"), track, el("span", v == null ? "stalled" : fmt(v), "num"));
+    box.append(row);
+  }
   box.hidden = false;
 }
 

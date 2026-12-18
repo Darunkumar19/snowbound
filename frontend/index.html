@@ -24,11 +24,11 @@
     </div>
 
     <ol class="pipeline" id="pipeline" aria-label="AWS pipeline for the latest crew voice note">
-      <li data-step="s3"><span class="pl-dot" aria-hidden="true"></span><b>S3</b><span>upload</span></li>
-      <li data-step="transcribe"><span class="pl-dot" aria-hidden="true"></span><b>Transcribe</b><span>hi-IN</span></li>
-      <li data-step="bedrock"><span class="pl-dot" aria-hidden="true"></span><b>Bedrock</b><span>Nova Lite</span></li>
-      <li data-step="sfn"><span class="pl-dot" aria-hidden="true"></span><b>Step Functions</b><span>approval</span></li>
-      <li data-step="plan"><span class="pl-dot" aria-hidden="true"></span><b>Plan</b><span>dispatched</span></li>
+      <li data-step="s3"><span class="pl-dot" aria-hidden="true">1</span><b>S3</b><span>upload</span></li>
+      <li data-step="transcribe"><span class="pl-dot" aria-hidden="true">2</span><b>Transcribe</b><span>hi-IN</span></li>
+      <li data-step="bedrock"><span class="pl-dot" aria-hidden="true">3</span><b>Bedrock</b><span>Nova Lite</span></li>
+      <li data-step="sfn"><span class="pl-dot" aria-hidden="true">4</span><b>Step Functions</b><span>approval</span></li>
+      <li data-step="plan"><span class="pl-dot" aria-hidden="true">5</span><b>Plan</b><span>dispatched</span></li>
     </ol>
 
     <div class="top-actions">
@@ -56,7 +56,7 @@
             <li><span class="sw sw-blocked"></span>Blocked road</li>
             <li><span class="sw sw-assigned"></span>Machine assigned</li>
             <li><span class="sw sw-open"></span>Open road</li>
-            <li><span class="dot dot-cut"></span>Cut off from hospital</li>
+            <li><span class="dot dot-cut"></span>Village cut off from hospital</li>
             <li><span class="dot dot-ok"></span>Connected village</li>
             <li><span class="dot dot-hosp">+</span>Hospital</li>
             <li><span class="dot dot-depot"></span>Depot</li>
@@ -90,6 +90,10 @@
           <p class="kpi-mode" id="kpi-mode">Live, cut off from a hospital now</p>
           <p class="kpi-big"><span class="num" id="hl-people">&ndash;</span> <span class="kpi-unit">people</span></p>
           <p class="kpi-sub">in <span class="num" id="hl-villages">&ndash;</span> villages, <span class="num" id="hl-roads">&ndash;</span> roads blocked</p>
+          <div class="kpi-bar" role="img" id="kpi-bar" aria-label="Share of the valley's village population cut off">
+            <span id="kpi-bar-cut"></span>
+          </div>
+          <p class="kpi-of small muted">of <span class="num" id="hl-total">&ndash;</span> people living in the valley's villages</p>
           <dl class="kpi-replay" id="kpi-replay" hidden>
             <div><dt>Person-hours cut off so far</dt><dd class="num" id="hl-ph">&ndash;</dd></div>
             <div><dt>All access restored</dt><dd class="num" id="hl-restored">&ndash;</dd></div>
