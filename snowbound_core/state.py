@@ -16,7 +16,11 @@ from .graph import Graph
 from .reach import cut_off_villages
 from .simulator import Storm, generate_storm, simulate
 
-DEMO_STORM_SEED = 7
+# Demo storm: chosen from the tuning seeds (0-49) with benchmark/run.py --find-demo, where
+# Engine A beats both baselines on person-hours, and where E_BRIDGE_NAGGAR is blocked so the
+# sample clips change the state. One favourable storm is a demo, not evidence; the benchmark
+# on seeds 1000-1099 is the result, including the storms Engine A loses.
+DEMO_STORM_SEED = 18
 DEFAULT_APPROVAL_TIMEOUT_S = 900
 MIN_APPROVAL_TIMEOUT_S = 15
 MAX_APPROVAL_TIMEOUT_S = 900

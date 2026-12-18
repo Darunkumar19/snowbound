@@ -176,3 +176,19 @@ def test_apply_of_non_current_plan_is_superseded_not_stuck(env):
     assert aws.plan_outcome(SID, plan_id, "APPLY") == "SUPERSEDED"
     assert aws.get_plan(SID, plan_id)["status"] == "SUPERSEDED"
     assert all(m["status"] == "FREE" for m in aws.get_state(SID)["machines"])
+
+
+# ------------------------------------------------------------------ missing sample clip
+
+
+def test_sample_button_says_clip_not_uploaded_instead_of_500(env):
+    boto3.client("s3", region_name="ap-south-1").create_bucket(
+        Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    event = {"routeKey": "POST /voice-update", "headers": {"x-session-id": SID},
+             "body": json.dumps({"source": "sample", "sample": "cleared"})}
+    resp = mod.handler(event, None)
+    assert resp["statusCode"] == 503
+    assert "not uploaded" in json.loads(resp["body"])["error"]

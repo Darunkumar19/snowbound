@@ -701,6 +701,10 @@ function showFrame() {
   const run = replayRun.result.engines[replayEngine];
   const f = run.frames[Math.min(replayRun.frame, run.frames.length - 1)];
   paint(f.blocked, f.cutOff, f.assignedEdges, f.machines, { animate: true });
+  // keep the headline numbers in step with the replay frame
+  $("hl-people").textContent = fmt(f.cutOff.reduce((t, id) => t + (graph.nodeById[id]?.population || 0), 0));
+  $("hl-villages").textContent = f.cutOff.length;
+  $("hl-roads").textContent = f.blocked.length;
   $("replay-clock").textContent = `t = ${f.tH.toFixed(1)} h simulated · ${f.cutOff.length} cut off`;
 }
 

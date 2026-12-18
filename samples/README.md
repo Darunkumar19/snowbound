@@ -16,12 +16,11 @@ road and no machine on purpose, so the pipeline must show that it refuses to gue
 
 ## Before you record
 
-1. **Demo seed.** The live demo uses storm seed 7. In that storm `E_BRIDGE_NAGGAR` is
+1. **Demo seed.** The live demo uses storm seed 18 (picked from the tuning seeds, see `snowbound_core/state.py`). In that storm `E_BRIDGE_NAGGAR` is
    blocked (checked 18 Dec with `scripts/make_fixture.py`), so the "cleared" clip changes
    the state. If the seed or the closure rules change, check again; a clip about a road
    that is already open ends as `NO_CHANGE`.
-2. **Machine.** `JCB-03` is a real machine in the graph (the first plan sends it to
-   Manali-Leh road). Say "तीन" clearly; `जेसीबी तीन` is the alias.
+2. **Machine.** `JCB-03` is a real machine in the graph and gets a road in the first plan. Say "तीन" clearly; `जेसीबी तीन` is the alias.
 3. **Native-speaker check.** Have a Hindi speaker adjust the wording so it sounds natural.
    Wording is not verified. Place and road names are Himachali, so also check how
    Transcribe spells them (`नग्गर` can come out as `नगर`). If it does, add the spelling that
