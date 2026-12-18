@@ -143,9 +143,15 @@ async function loadGraph() {
   graph.edgeById = Object.fromEntries(graph.edges.map((e) => [e.id, e]));
   graph.machineById = Object.fromEntries((graph.machines || []).map((m) => [m.id, m]));
   $("placeholder-tag").hidden = !graph.placeholder;
+  // Real OSM road shapes (swap [lon,lat] to [lat,lon]); a straight line is the fallback.
+  const shapes = {};
+  try {
+    const gj = await (await fetch("kullu_valley_roads.geojson")).json();
+    for (const f of gj.features) shapes[f.properties.id] = f.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+  } catch (err) { console.warn("road shapes not loaded, drawing straight lines", err); }
   for (const e of graph.edges) {
     const a = graph.nodeById[e.u], b = graph.nodeById[e.v];
-    const ll = [[a.lat, a.lon], [b.lat, b.lon]];
+    const ll = shapes[e.id] || [[a.lat, a.lon], [b.lat, b.lon]];
     const w = e.isSpine ? 6 : 4;
     const casing = L.polyline(ll, { pane: "roads", weight: w + 4, color: "#f6f3ea", opacity: 0.9, interactive: false }).addTo(map);
     const line = L.polyline(ll, { pane: "roads", weight: w, color: "#8f969a", lineCap: "round" }).addTo(map);
