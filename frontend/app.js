@@ -609,6 +609,11 @@ $("reject").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan
 $("reset").onclick = (e) => act(async () => {
   await api("POST", "/session/reset");
   voice = null; lastCut = null; localNotes.length = 0;
+  if (replayRun) { replayRun.playing = false; replayRun.frame = 0; }
+  replaying = false;
+  $("replay-play").textContent = "▶ Play";
+  $("replay-result").hidden = true;
+  if (current) render(current);
   $("voice-result").hidden = true;
   setPipeline({}, "No voice note yet.");
 }, e.currentTarget, "Resetting...");
@@ -715,6 +720,7 @@ $("replay-play").onclick = () => act(async () => {
   const done = replayRun.frame >= frames().length;
   replayRun.playing = false;
   $("replay-play").textContent = done ? "↺ Replay" : "▶ Play";
+  if (!done) { replaying = false; lastCut = null; if (current) render(current); } // paused: show the live state again
   if (done) {
     const r = replayRun.result;
     const line = ["A", "B", "C"].map((k) => `${ENGINE_NAMES[k]} ${r.engines[k].personHoursCutOff == null ? "stalled" : fmt(r.engines[k].personHoursCutOff)}`).join(" · ");
