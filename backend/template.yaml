@@ -16,6 +16,10 @@ Parameters:
     Type: String
     Default: ""
     Description: Bedrock model or inference profile id, used only when Extractor is bedrock.
+  VoiceJobsPerDay:
+    Type: Number
+    Default: 200
+    Description: Stack-wide cap on Transcribe jobs per UTC day, so a public demo cannot run up a bill.
   VocabularyName:
     Type: String
     Default: ""
@@ -125,6 +129,7 @@ Resources:
         Variables:
           STATE_MACHINE_ARN: !Ref PlanApprovalStateMachine
           VOCABULARY_NAME: !Ref VocabularyName
+          VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3CrudPolicy: { BucketName: !Ref AudioBucket }

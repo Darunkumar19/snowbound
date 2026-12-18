@@ -105,6 +105,7 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
 - `snowbound_core/data/kullu_valley_graph.json` is the real graph (see "Graph data" below).
 - Pick the demo storm with `--find-demo` (tuning seeds only). The sample clips must name
   roads that are blocked in the chosen storm.
+- Transcribe is billed per job and the API is public, so `/voice-update` allows 3 notes in flight per session and `VoiceJobsPerDay` (default 200) per UTC day for the whole stack. Set `AllowedOrigin` to the Amplify URL before sharing the link.
 - Crew transcripts are classified by a rule matcher on the graph's aliases (`snowbound_core/extraction.py`). Bedrock is an optional switch (`Extractor=bedrock`); its `bedrock:InvokeModel` permission is on `*` and should be narrowed if it is ever turned on.
 - The map uses OpenFreeMap vector tiles (Positron style) through MapLibre GL and the
   `@maplibre/maplibre-gl-leaflet` bridge. Design rules are in [docs/DESIGN.md](docs/DESIGN.md).

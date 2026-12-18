@@ -33,7 +33,8 @@ function sessionId() {
 }
 const SID = sessionId();
 
-// Plan item 15: on HTTP 429 show "Busy, retrying" and back off 1 s, 2 s, 4 s.
+// Plan item 15: on HTTP 429 from API Gateway throttling show "Busy, retrying" and back off
+// 1 s, 2 s, 4 s. A 429 from our own API (voice-note limits) carries "error" and is shown at once.
 const flags = { busyRetry: false, error: null };
 async function api(method, path, body) {
   const headers = { "x-session-id": SID, "x-demo-timeout": $("demo-timeout").checked ? "30" : "900" };
@@ -42,13 +43,13 @@ async function api(method, path, body) {
     const res = FIXTURE
       ? await FIXTURE.fetch(method, path, body, headers)
       : await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (res.status === 429 && wait !== null) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 429 && wait !== null && !data.error) {
       flags.busyRetry = true; renderBanners();
       await new Promise((ok) => setTimeout(ok, wait));
       continue;
     }
     flags.busyRetry = false;
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || `HTTP ${res.status}`);
       err.status = res.status;

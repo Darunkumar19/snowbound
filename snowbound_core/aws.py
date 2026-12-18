@@ -43,6 +43,9 @@ MEDIA_FORMATS = {
     "audio/flac": "flac",
 }
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+# Transcribe is billed per job and the API is public, so cap it: a few voice notes in
+# flight per session, and a stack-wide daily total (template parameter VoiceJobsPerDay).
+MAX_PENDING_VOICE_JOBS = 3
 
 
 def env(name: str, default: Optional[str] = None) -> str:
@@ -178,6 +181,23 @@ def remove_pending_job(session_id: str, event_id: str) -> None:
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
+
+
+def take_voice_quota() -> bool:
+    """Count one Transcribe job against today's (UTC) stack-wide limit; False once it is used up."""
+    limit = int(os.environ.get("VOICE_JOBS_PER_DAY", "200"))
+    try:
+        table().update_item(
+            Key={"PK": "QUOTA#voice", "SK": time.strftime("%Y-%m-%d", time.gmtime())},
+            UpdateExpression="ADD jobs :one SET expiresAt = :x",
+            ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
+            ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
 
 
 def put_note(session_id: str, kind: str, text: str, event_id: Optional[str] = None, **extra: Any) -> None:
