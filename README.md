@@ -14,7 +14,7 @@ Built for WeMakeDevs x AWS Winter Hacks 2026 by team Ascend. Work started on 17 
 6. Results are "measured in simulation", never "proven" or "guaranteed".
 7. No engineer or department uses or endorses this.
 8. ETAs in the live demo are estimates from the plan, not tracked progress.
-9. Credits: OpenStreetMap contributors (ODbL), Census of India 2011, Open-Meteo. AI tools used are listed below.
+9. Credits: OpenStreetMap contributors (ODbL, road data read through the Overture Maps Foundation extract on AWS Open Data), Census of India 2011, Open-Meteo. AI tools used are listed below.
 
 ## Repository layout
 
@@ -44,6 +44,25 @@ python benchmark/run.py               # full run: tune k on 0-49, report on 1000
 
 Commit `benchmark/closure_rules.md` before the first full benchmark run.
 
+## Graph data
+
+`snowbound_core/data/kullu_valley_graph.json`: 36 nodes and 38 roads in the Kullu valley,
+built by `scripts/build_kullu_graph.py` (Bhuntar-Manali highway spine, the left-bank road
+from Naggar to Aleo, the roads north of Manali to Solang and Kothi, and the Parvati valley
+to Pulga). 33 roads can close in a simulated storm; the highway spine never closes.
+
+| What | Source | Status |
+|---|---|---|
+| Road lengths, `osmWayIds` | OpenStreetMap (ODbL), via Overture Maps release 2026-12-16.0 on AWS Open Data; routed between the chosen end points | Measured |
+| Village points | OSM place nodes | Measured |
+| Populations (28 villages, 35,146 people) | Census 2011 village totals mapped by name | Approximate; not yet checked against the official Primary Census Abstract |
+| Hospitals: DH Kullu, CH Manali, CHC Jari | NHM Himachal delivery-points list (10 Oct 2023) | Placed on the town point; "Jari" is our reading of a scanned list, unconfirmed |
+| `isCritical` (Burwa, Malana) | OSM-mapped school buildings | Approximate; OSM school coverage is sparse |
+| `clearTimeHours` = 0.5 + 0.35 h/km, depots, machines | none | Modelling assumptions |
+
+Per-node and per-road sources are in `snowbound_core/data/kullu_valley_sources.json`.
+`frontend/kullu_valley_roads.geojson` holds the real road shapes for the map.
+
 ## Deploy (ap-south-1)
 
 Needs AWS CLI, SAM CLI and Python 3.12.
@@ -65,10 +84,8 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
 
 ## Skeleton status
 
-- `snowbound_core/data/kullu_valley_graph.json` is **placeholder data** (approximate
-  coordinates, invented populations). Replace it with the OSM-based graph.
-- Pick the demo storm with `--find-demo` once the real graph is in. On the placeholder
-  graph the default seed (7) is a tie between all engines. The sample clips must name
+- `snowbound_core/data/kullu_valley_graph.json` is the real graph (see "Graph data" below).
+- Pick the demo storm with `--find-demo` (tuning seeds only). The sample clips must name
   roads that are blocked in the chosen storm.
 - `bedrock:InvokeModel` is allowed on `*`; narrow it once the model ID is confirmed.
 - The map uses CARTO raster tiles with Leaflet; swap to OpenFreeMap if we add a vector
