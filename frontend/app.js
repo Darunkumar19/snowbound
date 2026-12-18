@@ -86,6 +86,7 @@ try {
 
 map.createPane("roads").style.zIndex = 410;
 map.createPane("links").style.zIndex = 420;
+const COLORS = { road: "#94A3B8", crimson: "#DC2626", steel: "#1D4ED8" };
 const edgeLayers = {};   // id -> { casing, line, dash }
 const nodeMarkers = {};  // id -> marker
 const machineLayer = L.layerGroup().addTo(map);
@@ -109,7 +110,8 @@ function villageIcon(n, cut, flip) {
   label.append(document.createTextNode(n.name));
   if (cut) label.append(el("span", "CUT OFF", "cut-tag"));
   label.append(el("span", `${fmt(n.population)} people`, "pop"));
-  label.dataset.prio = cut ? LABEL_PRIO.cutVillage : LABEL_PRIO.village;
+  // Bigger villages win ties inside a tier, so a cluster (Manali) shows its largest names.
+  label.dataset.prio = (cut ? LABEL_PRIO.cutVillage : LABEL_PRIO.village) + n.population / 1e6;
   root.append(shape, label);
   return L.divIcon({ html: root, className: "", iconSize: [0, 0] });
 }
@@ -153,9 +155,9 @@ async function loadGraph() {
     const a = graph.nodeById[e.u], b = graph.nodeById[e.v];
     const ll = shapes[e.id] || [[a.lat, a.lon], [b.lat, b.lon]];
     const w = e.isSpine ? 6 : 4;
-    const casing = L.polyline(ll, { pane: "roads", weight: w + 4, color: "#f6f3ea", opacity: 0.9, interactive: false }).addTo(map);
-    const line = L.polyline(ll, { pane: "roads", weight: w, color: "#8f969a", lineCap: "round" }).addTo(map);
-    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 3), color: "#1f2a30", dashArray: "7 7", interactive: false });
+    const casing = L.polyline(ll, { pane: "roads", weight: w + 4, color: "#FFFFFF", opacity: 0.95, interactive: false }).addTo(map);
+    const line = L.polyline(ll, { pane: "roads", weight: w, color: COLORS.road, lineCap: "round" }).addTo(map);
+    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 3), color: COLORS.steel, dashArray: "7 7", interactive: false });
     line.bindTooltip(`${e.name} - ${e.lengthKm} km`, { sticky: true });
     edgeLayers[e.id] = { casing, line, dash, w };
   }
@@ -167,18 +169,22 @@ async function loadGraph() {
   $("map-loading").hidden = true;
 }
 
-// Hide lower-priority labels that overlap a more important one. Cut-off villages are never
-// hidden; then machines, connected villages, hospitals, the depot and towns. Every
-// marker keeps its name as a hover title.
-const LABEL_PRIO = { cutVillage: 4, village: 3, hosp: 2, depot: 1, place: 0 };
+// Priority culling: every label (cut-off ones too) is placed in priority order and dropped if
+// it would overlap one already placed or a machine tag. A dropped marker keeps its dot
+// (red stays red) and its name as a hover title. Zoomed out, labels lose the population line.
+const LABEL_PRIO = { cutVillage: 4, hosp: 3, village: 2, depot: 1, place: 0 };
+const ZOOMED_OUT_BELOW = 11;
 function declutter() {
-  const taken = [...document.querySelectorAll(".mk-machine")].map((e) => e.getBoundingClientRect());
-  const labels = [...document.querySelectorAll(".mk-label")]
-    .map((e) => { e.style.visibility = ""; return { e, p: Number(e.dataset.prio || 0), r: e.getBoundingClientRect() }; })
-    .sort((a, b) => b.p - a.p);
+  map.getContainer().classList.toggle("map-zoomed-out", map.getZoom() < ZOOMED_OUT_BELOW);
+  const pad = 2;
+  const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad }; };
+  const taken = [...document.querySelectorAll(".mk-machine")].map(box);
+  const labels = [...document.querySelectorAll(".mk-label")];
+  labels.forEach((e) => e.classList.remove("culled"));
+  const items = labels.map((e) => ({ e, p: Number(e.dataset.prio || 0), r: box(e) })).sort((a, b) => b.p - a.p);
   const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  for (const l of labels) {
-    if (l.p < LABEL_PRIO.cutVillage && taken.some((r) => hit(r, l.r))) l.e.style.visibility = "hidden";
+  for (const l of items) {
+    if (taken.some((r) => hit(r, l.r))) l.e.classList.add("culled");
     else taken.push(l.r);
   }
 }
@@ -188,8 +194,8 @@ function fitValley() {
   const pts = graph.nodes.map((n) => [n.lat, n.lon]);
   const narrow = window.innerWidth <= 760;
   map.fitBounds(pts, narrow
-    ? { paddingTopLeft: [70, 64], paddingBottomRight: [60, 30] }
-    : { paddingTopLeft: [260, 110], paddingBottomRight: [140, 110] });
+    ? { paddingTopLeft: [24, 48], paddingBottomRight: [24, 150] }
+    : { paddingTopLeft: [60, 60], paddingBottomRight: [60, 150] });
 }
 
 const machineMarkers = {};
@@ -197,7 +203,7 @@ function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {
   const b = new Set(blocked), a = new Set(assignedEdges), c = new Set(cutOff);
   for (const [id, L_] of Object.entries(edgeLayers)) {
     const isBlocked = b.has(id) || a.has(id);
-    L_.line.setStyle({ color: isBlocked ? "#e2560f" : "#8f969a", weight: isBlocked ? L_.w + 2 : L_.w });
+    L_.line.setStyle({ color: isBlocked ? COLORS.crimson : COLORS.road, weight: isBlocked ? L_.w + 2 : L_.w });
     if (a.has(id)) L_.dash.addTo(map); else L_.dash.remove();
   }
   for (const n of graph.nodes) {
@@ -230,7 +236,7 @@ function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {
     const e = info.edgeId && graph.edgeById[info.edgeId];
     machineMarkers[mid].unbindTooltip().bindTooltip(e ? `${mid} assigned to ${e.name}` : mid);
     // Leader line to the assigned road. Not animated: live ETAs are estimates, not tracking.
-    if (e && !animate) L.polyline([pos, edgeMid(e)], { pane: "links", color: "#1f2a30", weight: 1.5, dashArray: "2 5", interactive: false }).addTo(linkLayer);
+    if (e && !animate) L.polyline([pos, edgeMid(e)], { pane: "links", color: COLORS.steel, weight: 1.5, dashArray: "2 5", interactive: false }).addTo(linkLayer);
   }
   for (const mid of Object.keys(machineMarkers)) {
     if (!seen.has(mid)) { machineLayer.removeLayer(machineMarkers[mid]); delete machineMarkers[mid]; }
@@ -258,17 +264,21 @@ let current = null;
 let replaying = false;
 const localNotes = []; // client-side notes (errors, dropped uploads); never sent anywhere
 
+const popOf = (ids) => ids.reduce((t, id) => t + (graph.nodeById[id]?.population || 0), 0);
+function setHeadline(people, villages, roads) {
+  $("hl-people").textContent = fmt(people);
+  document.querySelector(".kpi").classList.toggle("zero", people === 0);
+  $("hl-villages").textContent = villages;
+  $("hl-roads").textContent = roads;
+}
+
 function render(s) {
   current = s;
   const cut = s.cutOffVillages || cutOffFromState(s.blockedEdges);
-  const people = cut.reduce((t, id) => t + (graph.nodeById[id]?.population || 0), 0);
-  $("hl-people").textContent = fmt(people);
-  $("hl-people").parentElement.classList.toggle("zero", people === 0);
-  $("hl-villages").textContent = cut.length;
-  $("hl-roads").textContent = s.blockedEdges.length;
   renderHeadlinePlan(s.currentPlan);
 
   if (!replaying) {
+    setHeadline(popOf(cut), cut.length, s.blockedEdges.length);
     const machines = Object.fromEntries(s.machines.map((m) => [m.id, m]));
     paint(s.blockedEdges, cut, s.machines.filter((m) => m.edgeId).map((m) => m.edgeId), machines);
   }
@@ -289,7 +299,13 @@ function renderBanners() {
   if (s.replanStale) add("Re-plan failed, press Re-plan now again", "warn");
   else if (s.replanPending) add("Re-plan pending", "busy");
   if ((s.pendingVoiceJobs || []).length) add(`Transcribing ${s.pendingVoiceJobs.length} voice note${s.pendingVoiceJobs.length > 1 ? "s" : ""}`, "busy");
-  if (flags.error) add(flags.error, "warn");
+  if (flags.error) {
+    add(flags.error, "warn");
+    const close = el("button", "\u00d7");
+    close.setAttribute("aria-label", "Dismiss");
+    close.onclick = () => { flags.error = null; renderBanners(); };
+    box.lastChild.append(close);
+  }
 }
 
 function planPeople(p) {
@@ -301,9 +317,9 @@ function renderHeadlinePlan(p) {
   box.replaceChildren();
   if (!p || !p.assignments?.length || ["REJECTED", "SUPERSEDED", "ESCALATED"].includes(p.status)) return;
   const verb = p.status === "APPROVED" ? "Approved plan reconnects" : "This plan reconnects";
-  box.append(document.createTextNode(`${verb} `), el("span", fmt(planPeople(p)), "mono"), document.createTextNode(" people"));
+  box.append(document.createTextNode(`${verb} `), el("span", fmt(planPeople(p)), "num"), document.createTextNode(" people"));
   if (p.metrics?.hoursToAccessRestored != null) {
-    box.append(document.createTextNode(", all access back in about "), el("span", fmtH(p.metrics.hoursToAccessRestored), "mono"));
+    box.append(document.createTextNode(", all access back in about "), el("span", fmtH(p.metrics.hoursToAccessRestored), "num"));
   }
   box.append(document.createTextNode(" "), el("span", "(estimated)", "est"));
 }
@@ -349,9 +365,12 @@ function renderPlan(p) {
   if (!p || !p.assignments?.length) return;
 
   const t = el("table", undefined, "assign-table");
+  const cg = el("colgroup");
+  ["c-mid", "c-road", "c-time", "c-time", "c-people"].forEach((c) => cg.append(el("col", undefined, c)));
   const hr = el("tr");
-  [["Machine"], ["Road / reconnects"], ["Start", "num"], ["Clear", "num"], ["People", "num"]].forEach(([h, c]) => hr.append(el("th", h, c)));
-  t.append(hr);
+  [["Machine"], ["Road and reconnects"], ["Start", "num"], ["Clear by", "num"], ["People", "num"]].forEach(([h, c]) => hr.append(el("th", h, c)));
+  t.append(cg, el("thead"), el("tbody"));
+  t.tHead.append(hr);
   for (const a of p.assignments) {
     const road = graph.edgeById[a.edgeId]?.name || a.edgeId;
     const tr = el("tr");
@@ -359,15 +378,15 @@ function renderPlan(p) {
     const rt = el("td");
     rt.append(el("span", road, "road"));
     const vill = (a.reconnects || []).map((v) => graph.nodeById[v]?.name || v).join(", ");
-    rt.append(el("span", vill ? `→ ${vill}` : "→ opens the way to a cut-off village", "vill"));
+    rt.append(el("span", vill ? `Reconnects ${vill}` : "Opens the way to a cut-off village", "vill"));
     tr.append(rt);
     for (const m of [a.etaStartMin, a.etaClearedMin]) {
-      const td = el("td", undefined, "num mono");
+      const td = el("td", undefined, "num");
       td.append(document.createTextNode(fmtMin(m)), el("br"), el("span", "est.", "est"));
       tr.append(td);
     }
-    tr.append(el("td", fmt(a.marginalPopulation), "num mono"));
-    t.append(tr);
+    tr.append(el("td", fmt(a.marginalPopulation), "num"));
+    t.tBodies[0].append(tr);
   }
   box.append(t);
   if (p.idleMachines?.length) box.append(el("p", `Idle: ${p.idleMachines.join(", ")} (nothing more to reconnect).`, "idle"));
@@ -410,10 +429,10 @@ function renderNotes(notes, events) {
   const roadName = (id) => graph.edgeById[id]?.name || id;
   const items = [
     ...(events || []).map((e) => ({
-      t: Date.parse(e.ts), kind: "CREW",
-      text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(" · "),
+      t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
+      text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", "),
     })),
-    ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message })),
+    ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
   ].filter((i) => !Number.isNaN(i.t)).sort((a, b) => b.t - a.t);
   if (!items.length) { ul.append(el("li", "Nothing yet.", "muted")); return; }
@@ -423,6 +442,9 @@ function renderNotes(notes, events) {
     const body = el("span");
     body.append(el("span", NOTE_LABEL[i.kind] || i.kind, `kind ${NEEDS_CALL.has(i.kind) ? "call" : i.kind === "CREW" ? "crew" : ""}`));
     body.append(document.createTextNode(i.text || ""));
+    // tx undefined: not a voice item. "" : a voice item whose transcript did not come back.
+    if (i.tx) { const q = el("span", i.tx, "tx"); q.lang = "hi"; body.append(q); }
+    else if (i.tx === "") body.append(el("span", "Transcript not available", "tx none"));
     li.append(body);
     ul.append(li);
   }
@@ -435,7 +457,7 @@ function renderMachines(machines) {
     const li = el("li");
     li.append(el("span", m.id, "id"), el("span", m.status, `mstat ${m.status}`));
     const at = graph.nodeById[m.atNode]?.name || m.atNode;
-    const where = m.status === "ASSIGNED" && m.edgeId ? `→ ${graph.edgeById[m.edgeId]?.name || m.edgeId}` : m.status === "BROKEN" ? `broken down at ${at}` : `at ${at}`;
+    const where = m.status === "ASSIGNED" && m.edgeId ? `Clearing ${graph.edgeById[m.edgeId]?.name || m.edgeId}` : m.status === "BROKEN" ? `broken down at ${at}` : `at ${at}`;
     li.append(el("span", where, "where"));
     ul.append(li);
   }
@@ -558,6 +580,7 @@ function voiceFailed(err) {
   voice.error = err.status === 409 && /reset/.test(err.message)
     ? "Session was reset while uploading. The note was dropped; please send it again."
     : `Could not send the voice note: ${err.message}`;
+  localNotes.push({ t: Date.now(), kind: "ERROR", text: voice.error });
   renderVoice(current || {});
 }
 setInterval(() => voice && voice.phase === "transcribing" && renderVoice(current || {}), 1000);
@@ -608,12 +631,8 @@ $("approve").onclick = (e) => act(() => api("POST", `/plans/${current.currentPla
 $("reject").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan.planId}/decision`, { decision: "REJECT" }), e.currentTarget, "Rejecting...");
 $("reset").onclick = (e) => act(async () => {
   await api("POST", "/session/reset");
-  voice = null; lastCut = null; localNotes.length = 0;
-  if (replayRun) { replayRun.playing = false; replayRun.frame = 0; }
-  replaying = false;
-  $("replay-play").textContent = "▶ Play";
-  $("replay-result").hidden = true;
-  if (current) render(current);
+  voice = null; localNotes.length = 0;
+  exitReplay();
   $("voice-result").hidden = true;
   setPipeline({}, "No voice note yet.");
 }, e.currentTarget, "Resetting...");
@@ -622,7 +641,7 @@ document.querySelectorAll(".sample").forEach((b) => {
     startVoice(`sample clip "${b.textContent.toLowerCase()}"`);
     $("voice-block").scrollIntoView({ behavior: "smooth", block: "start" });
     try { voiceAccepted(await api("POST", "/voice-update", { source: "sample", sample: b.dataset.sample })); }
-    catch (err) { voiceFailed(err); throw err; }
+    catch (err) { voiceFailed(err); } // shown in the voice panel and the log, no banner
   }, b, "Sending...");
 });
 
@@ -682,62 +701,174 @@ function sendAudio(blob, contentType, label) {
         if (!res.ok) throw new Error(`upload failed (${res.status})`);
       }
       voiceAccepted(await api("POST", "/voice-update", { eventId: up.eventId, key: up.key }));
-    } catch (err) { voiceFailed(err); throw err; }
+    } catch (err) { voiceFailed(err); }
   });
 }
 
-// ------------------------------------------------------------------ replay (simulated clock, kept minimal)
+// ------------------------------------------------------------------ replay (simulated clock)
+// The map and the headline both follow the current frame: playing, paused or scrubbed.
 let replayEngine = "A";
-let replayRun = null; // { result, frame, playing }
+let replayRun = null; // { result, frame, playing, ph: {A: [...], ...}, restoredAt: {A: tH|null, ...} }
+let replayTimer = null;
+const FRAME_MS = 1100;
+const frames = () => replayRun.result.engines[replayEngine].frames;
+
+// Person-hours so far at each frame: population cut off, held until the next frame.
+function prepareReplay(result) {
+  const ph = {}, restoredAt = {};
+  for (const [k, run] of Object.entries(result.engines)) {
+    let acc = 0;
+    ph[k] = run.frames.map((f, i) => {
+      if (i > 0) acc += popOf(run.frames[i - 1].cutOff) * (f.tH - run.frames[i - 1].tH);
+      return acc;
+    });
+    restoredAt[k] = run.frames.find((f) => f.cutOff.length === 0)?.tH ?? null;
+    // Self-check against the server's total. Frame times are rounded to 0.001 h, so allow 0.1%;
+    // then end on the server's figure so the counter and the summary line agree.
+    if (run.personHoursCutOff != null) {
+      if (Math.abs(acc - run.personHoursCutOff) > 0.001 * run.personHoursCutOff)
+        console.warn(`replay ${k}: person-hours ${acc.toFixed(1)} vs server ${run.personHoursCutOff}`);
+      ph[k][ph[k].length - 1] = run.personHoursCutOff;
+    }
+  }
+  return { result, frame: 0, playing: false, ph, restoredAt };
+}
+
+function showFrame() {
+  const fs = frames();
+  replayRun.frame = Math.min(replayRun.frame, fs.length - 1);
+  const f = fs[replayRun.frame];
+  paint(f.blocked, f.cutOff, f.assignedEdges, f.machines, { animate: true });
+  setHeadline(popOf(f.cutOff), f.cutOff.length, f.blocked.length);
+  $("hl-ph").textContent = fmt(replayRun.ph[replayEngine][replayRun.frame]);
+  const at = replayRun.restoredAt[replayEngine];
+  const done = at != null && f.tH >= at;
+  $("hl-restored").textContent = done ? `at ${fmtH(at)}` : "not yet";
+  $("hl-restored").classList.toggle("restored", done);
+  $("replay-clock").textContent = `t = ${f.tH.toFixed(1)} h`;
+  const scrub = $("replay-scrub");
+  scrub.max = String(fs.length - 1);
+  scrub.value = String(replayRun.frame);
+  scrub.disabled = false;
+  scrub.setAttribute("aria-valuetext", `${f.tH.toFixed(1)} simulated hours, ${f.cutOff.length} villages cut off`);
+}
+
+function enterReplay() {
+  replaying = true;
+  $("kpi-replay").hidden = false;
+  document.querySelector(".kpi").classList.add("replaying");
+  $("kpi-mode").textContent = `Replay of storm ${replayRun.result.stormSeed} with ${ENGINE_NAMES[replayEngine]}, cut off now`;
+  $("replay-exit").hidden = false;
+  renderReplayResult();
+}
+
+function exitReplay() {
+  clearTimeout(replayTimer);
+  if (replayRun) { replayRun.playing = false; replayRun.frame = 0; }
+  replaying = false;
+  lastCut = null;
+  $("kpi-replay").hidden = true;
+  document.querySelector(".kpi").classList.remove("replaying");
+  $("kpi-mode").textContent = "Live, cut off from a hospital now";
+  $("replay-exit").hidden = true;
+  setPlayLabel();
+  if (current) render(current);
+}
+
+function setPlayLabel() {
+  const b = $("replay-play");
+  const atEnd = replayRun && replayRun.frame >= frames().length - 1;
+  b.textContent = replayRun?.playing ? "Pause" : atEnd && replaying ? "Play again" : "Play replay";
+  b.setAttribute("aria-label", b.textContent);
+}
+
+function tick() {
+  if (!replayRun?.playing) return;
+  if (replayRun.frame >= frames().length - 1) { replayRun.playing = false; setPlayLabel(); return; }
+  replayRun.frame += 1;
+  showFrame();
+  replayTimer = setTimeout(tick, FRAME_MS);
+}
+
+function pause() {
+  clearTimeout(replayTimer);
+  if (replayRun) replayRun.playing = false;
+  setPlayLabel();
+}
+
+function renderReplayResult() {
+  const r = replayRun.result;
+  const box = $("replay-result");
+  box.replaceChildren();
+  const scored = ["A", "B", "C"].filter((k) => r.engines[k].personHoursCutOff != null);
+  const best = scored.length ? scored.reduce((a, b) => (r.engines[a].personHoursCutOff <= r.engines[b].personHoursCutOff ? a : b)) : null;
+  box.append(document.createTextNode("Person-hours cut off, whole storm: "));
+  ["A", "B", "C"].forEach((k, i) => {
+    if (i) box.append(document.createTextNode(", "));
+    const v = r.engines[k].personHoursCutOff;
+    box.append(document.createTextNode(`${ENGINE_NAMES[k]} `), el("span", v == null ? "stalled" : fmt(v), k === best ? "num win" : "num"));
+  });
+  box.hidden = false;
+}
+
 document.querySelectorAll(".seg button").forEach((b) => {
   b.onclick = () => {
+    const tNow = replayRun && replaying ? frames()[replayRun.frame].tH : 0;
     replayEngine = b.dataset.engine;
     document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-    if (replayRun) { replayRun.frame = 0; if (!replayRun.playing) showFrame(); }
+    if (!replayRun || !replaying) return;
+    // keep the same simulated time when switching planners, so the comparison is fair
+    const fs = frames();
+    let i = 0;
+    while (i < fs.length - 1 && fs[i + 1].tH <= tNow) i += 1;
+    replayRun.frame = i;
+    lastCut = null;
+    enterReplay();
+    showFrame();
+    setPlayLabel();
   };
 });
 
-function showFrame() {
-  const run = replayRun.result.engines[replayEngine];
-  const f = run.frames[Math.min(replayRun.frame, run.frames.length - 1)];
-  paint(f.blocked, f.cutOff, f.assignedEdges, f.machines, { animate: true });
-  // keep the headline numbers in step with the replay frame
-  $("hl-people").textContent = fmt(f.cutOff.reduce((t, id) => t + (graph.nodeById[id]?.population || 0), 0));
-  $("hl-villages").textContent = f.cutOff.length;
-  $("hl-roads").textContent = f.blocked.length;
-  $("replay-clock").textContent = `t = ${f.tH.toFixed(1)} h simulated · ${f.cutOff.length} cut off`;
-}
-
-$("replay-play").onclick = () => act(async () => {
-  if (replayRun?.playing) { replayRun.playing = false; return; }
-  if (!replayRun) replayRun = { result: await api("POST", "/replay/run"), frame: 0, playing: false };
+$("replay-play").onclick = async () => {
+  if (replayRun?.playing) { pause(); return; }
+  if (!replayRun) {
+    const btn = $("replay-play");
+    btn.disabled = true; btn.textContent = "Loading...";
+    try { replayRun = prepareReplay(await api("POST", "/replay/run")); }
+    catch (err) { flags.error = `Could not load the replay: ${err.message}`; renderBanners(); setPlayLabel(); return; }
+    finally { btn.disabled = false; }
+  }
+  if (!replaying || replayRun.frame >= frames().length - 1) { replayRun.frame = 0; lastCut = null; }
+  enterReplay();
   replayRun.playing = true;
-  replaying = true;
-  $("replay-play").textContent = "❚❚ Pause";
-  const frames = () => replayRun.result.engines[replayEngine].frames;
-  if (replayRun.frame >= frames().length - 1) { replayRun.frame = 0; lastCut = null; }
-  while (replayRun.playing && replayRun.frame < frames().length) {
-    showFrame();
-    replayRun.frame += 1;
-    await new Promise((ok) => setTimeout(ok, 1300));
-  }
-  const done = replayRun.frame >= frames().length;
-  replayRun.playing = false;
-  $("replay-play").textContent = done ? "↺ Replay" : "▶ Play";
-  if (!done) { replaying = false; lastCut = null; if (current) render(current); } // paused: show the live state again
-  if (done) {
-    const r = replayRun.result;
-    const line = ["A", "B", "C"].map((k) => `${ENGINE_NAMES[k]} ${r.engines[k].personHoursCutOff == null ? "stalled" : fmt(r.engines[k].personHoursCutOff)}`).join(" · ");
-    $("replay-result").textContent = `Storm ${r.stormSeed}, simulated. Person-hours cut off: ${line}`;
-    $("replay-result").hidden = false;
-    replaying = false;
-    lastCut = null;
-    setTimeout(() => { if (!replayRun?.playing && current) render(current); }, 2500);
-  }
-});
+  setPlayLabel();
+  showFrame();
+  replayTimer = setTimeout(tick, FRAME_MS);
+};
+
+$("replay-scrub").oninput = (e) => {
+  if (!replayRun) return;
+  pause();
+  if (!replaying) enterReplay();
+  replayRun.frame = Number(e.target.value);
+  showFrame();
+  setPlayLabel();
+};
+$("replay-exit").onclick = exitReplay;
+
+// ------------------------------------------------------------------ panel
+$("panel-toggle").onclick = () => {
+  const closed = $("layout").classList.toggle("panel-closed");
+  const t = $("panel-toggle");
+  t.setAttribute("aria-expanded", String(!closed));
+  t.title = closed ? "Show panel" : "Hide panel";
+  t.querySelector(".sr-only").textContent = t.title;
+  map.invalidateSize();
+};
 
 // ------------------------------------------------------------------ start
 window.addEventListener("resize", () => graph && map.invalidateSize());
+if (window.innerWidth <= 860) $("legend").open = false; // phones: legend starts folded so the map stays visible
 $("fixture-tag").hidden = !FIXTURE;
 if (!API && !FIXTURE) {
   $("map-loading").textContent = "Missing config.js (apiUrl). Run scripts/sync_frontend.sh, or open with ?fixture=1 for fixture data.";

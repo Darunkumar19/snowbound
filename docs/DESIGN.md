@@ -4,91 +4,89 @@ The dashboard is one screen with no login. A snow-clearing engineer looks at a m
 
 This brief turns the team's design spec (18 Dec) into rules the frontend follows. [CLAUDE.md](../CLAUDE.md) and [PLAN.md](PLAN.md) win if anything here disagrees with them.
 
-## 1. Direction: a survey-office field map
+## 1. Direction: Swiss Alpine Dispatch
 
-The screen should look like the map an engineer pins on the office wall, with a ledger beside it.
+An alpine emergency operations screen: the topographic map is the centrepiece, the chrome around it is crisp, flat and quiet, and colour appears only when it means something. It must read cleanly in a compressed 1080p YouTube video.
 
-- **Map first.** The map fills the screen. Panels sit at the edges and never cover the valley.
-- **Paper and slate.** Paper-grey background, slate ink, muted map tiles (OpenFreeMap Positron, desaturated a little more in CSS).
-- **One loud colour.** Safety orange marks blocked roads and things that need action now (cut-off villages, a plan waiting for approval, a failed re-plan). Nothing else is orange.
-- **Type.** Source Serif 4 for headings, IBM Plex Mono for every number (ETAs, counts, km, people, hours), IBM Plex Sans for body text.
-- **No** Inter, gradients, drop-shadow card grids or purple. Sections are separated by hairline rules, like a ledger.
+- **Map first.** The map fills the screen. Map controls sit in fixed grid cells (title, legend, replay) so they never overlap each other or the valley.
+- **60-30-10 colour.** 60% cool neutral surfaces, 30% slate ink and 1 px borders, 10% status colour. Status colour is functional only.
+- **Type.** IBM Plex Sans for UI and headings, IBM Plex Mono for every number, ID and time. Every number uses `tabular-nums` so counters do not jitter during the replay. Hindi transcripts use Noto Sans Devanagari.
+- **No** gradients, neon, purple, cards inside cards, or alert() pop-ups. Sections are separated by 1 px dividers and whitespace on an 8 px grid. One shadow: `0 1px 2px rgba(15,23,42,0.06)`.
 
 ### Tokens
 
 | Token | Value | Use |
 |---|---|---|
-| `--paper` | `#ebe7dc` | page and map background |
-| `--sheet` | `#f6f3ea` | panel |
-| `--ink` | `#1f2a30` | text, primary buttons, open-road casing |
-| `--muted` | `#5d676b` | secondary text |
-| `--rule` | `#c9c1ae` | hairlines |
-| `--orange` | `#e2560f` | blocked roads, cut-off villages, action needed |
-| `--green` | `#2d6a4f` | connected villages, approved |
-| `--road` | `#8f969a` | open roads |
-| `--hosp` | `#1d4e89` | hospitals only |
+| `--canvas` | `#F8FAFC` | app background |
+| `--panel` | `#FFFFFF` | panels, controls |
+| `--inset` | `#F1F5F9` | table headers, inset boxes |
+| `--ink` | `#0F172A` | text, primary structure |
+| `--ink-2` | `#475569` | secondary labels |
+| `--line` | `#CBD5E1` | 1 px borders |
+| `--crimson` / `--crimson-tint` | `#DC2626` / `#FEF2F2` | blocked roads, cut-off villages, errors |
+| `--amber` / `--amber-tint` | `#D97706` / `#FFFBEB` | plan awaiting approval, escalation, "simulated storm" |
+| `--emerald` / `--emerald-tint` | `#059669` / `#ECFDF5` | connected, cleared, approved, best replay result |
+| `--steel` / `--steel-tint` | `#1D4ED8` / `#EFF6FF` | machines, assigned work, primary buttons, active pipeline step |
+| `--road` | `#94A3B8` | open roads |
 
-Orange on paper and green on paper both pass WCAG AA for large text and graphics (3:1). Body text is always `--ink` or `--muted`.
+Cut-off villages are a hollow crimson ring; connected villages are a filled emerald dot. Shape carries the meaning, so red/green colour blindness does not hide it. Body text is always `--ink` or `--ink-2`.
 
 ## 2. Layout
 
 ```
-+--------------------------------------------------------------------------+
-| SNOWBOUND  Kullu valley snow-clearing dispatch [SIMULATED STORM] [Reset] |
-+----------------------------------------------------+---------------------+
-| Simulated storm closures                           | 2,600 people        |
-| OpenStreetMap road segments                        | cut off (headline)  |
-|                                                    |---------------------|
-|              MAP (Leaflet + OpenFreeMap)           | Plan  [Plan now]    |
-|                                                    | rows, totals,       |
-|                                                    | Approve / Reject    |
-|                                                    |---------------------|
-| [legend]             [Replay: A | B | C  > 2.5 h]  | Crew voice note     |
-|                                                    | pipeline strip      |
-|                                                    | Notes, Machines     |
-|                                                    | Benchmark (details) |
-+----------------------------------------------------+---------------------+
-| Credits: OSM (ODbL), OpenFreeMap, Census 2011, Open-Meteo, AI tools      |
-+--------------------------------------------------------------------------+
++--------------------------------------------------------------------------------+
+| Snowbound   S3 > Transcribe > Bedrock Nova Lite > Step Functions > Plan  [Reset]|
++------------------------------------------------------+-------------------------+
+| [map title]                                          | 26,714 people cut off   |
+|                                                      | (replay: person-hours   |
+|              MAP (Leaflet + OpenFreeMap)             |  so far, restored at)   |
+|                                                      |-------------------------|
+|                                                      | Clearing plan, Approve  |
+|                                                      | Crew voice note         |
+| [legend]        [Replay: A | B | C  > ====o==== t]   | Field log, Machines     |
+|                                                      | Benchmark, credits      |
++------------------------------------------------------+-------------------------+
 ```
 
-- Desktop: map left, panel 420 px on the right, scrolls on its own.
-- Phone (under 760 px): the map takes the top 46% of the screen, and the panel becomes a bottom sheet with a handle. The headline number and the plan come first, so the crew side looks right in the video.
+- Desktop: map left, panel 440 px on the right, scrolls on its own, collapsible with the tab on its left edge.
+- The AWS pipeline strip lives in the top bar so it is always visible. Each step lights only from a real field in `GET /state`, never on a timer.
+- Phone (under 860 px): the map takes the top of the screen, the legend starts folded, the replay bar sits under it, and the panel follows below. The headline number and the plan come first.
+- Labels: placed in priority order (cut-off villages by population, hospitals, connected villages, depot, towns) and dropped if they would overlap a label already placed or a machine tag. A dropped marker keeps its dot and its name as a hover title. Below zoom 11 the population line is hidden.
 
 ## 3. Components, in the order a judge sees them
 
 ### Map
-- Roads: open roads grey; **blocked roads thick solid orange**; a road a machine is assigned to is orange with an ink dash over it ("work assigned"). The spine highway is drawn thicker.
-- Villages, colour-blind safe: **cut off = hollow orange ring + "CUT OFF" tag**, connected = filled green dot. Shape and label carry the meaning, so red/green colour blindness (about 1 in 12 men) does not hide it. Size grows with population; the population is shown in mono under the name.
+- Roads: open roads grey; **blocked roads thick solid crimson**; a road a machine is assigned to is crimson with a steel-blue dash over it ("work assigned"). The spine highway is drawn thicker.
+- Villages, colour-blind safe: **cut off = hollow crimson ring + "CUT OFF" tag**, connected = filled emerald dot. Shape and label carry the meaning, so red/green colour blindness (about 1 in 12 men) does not hide it. Size grows with population; the population is shown in mono under the name.
 - Hospitals: navy square with a cross. Depots: ink triangle. Machines: a mono ID tag (`JCB-03`) with a status style.
 - When a village flips from cut off to connected, it pulses once in green.
 - A machine assigned to a road gets a dashed leader line to that road. It does **not** animate along the road in the live demo, because ETAs are plan estimates, not tracked progress (honesty rule 8). In Replay, machines move between simulated frames.
-- Loading state: a quiet "Loading road graph" label on the paper background. If the tiles fail, the roads still draw on paper.
+- Loading state: a quiet "Loading road graph" label on the map background. If the tiles fail, the roads still draw on the plain background.
 
 ### Headline number
 The top of the panel: people cut off from a hospital now (big mono number), with the plan's estimate under it ("Plan reconnects 4,210 people, all access back in about 6.5 h, estimated"). A comparison against a baseline is shown only when a Replay or benchmark result supports it.
 
 ### Plan card
-- Button: **Plan now** when there is no plan, **Re-plan now** after. States: idle, planning (disabled, "Planning..."), and "Re-plan failed, press again" (orange banner) when `replanStale` is true.
-- Status stamp, like a rubber stamp: PENDING (orange, needs action), APPROVING, APPROVED (green), REJECTED, SUPERSEDED ("a newer plan replaced it"), ESCALATED ("timed out, escalated"), NOTHING TO DO.
+- Button: **Plan now** when there is no plan, **Re-plan now** after. States: idle, planning (disabled, "Planning..."), and "Re-plan failed, press again" (crimson banner) when `replanStale` is true.
+- Status stamp, like a rubber stamp: PENDING (amber, needs action), APPROVING, APPROVED (emerald), REJECTED, SUPERSEDED ("a newer plan replaced it"), ESCALATED ("timed out, escalated"), NOTHING TO DO.
 - One row per machine: machine ID, road name, estimated start and clear time (every ETA says "est."), villages reconnected, people helped. Then totals: person-hours cut off and hours until access is restored, both labelled estimated.
-- Approve / Reject with a countdown bar to `approvalDeadline` (15 min, or 30 s in demo mode). The bar turns orange in the last 20%. At zero it shows "Timed out, escalating".
+- Approve / Reject with a countdown bar to `approvalDeadline` (15 min, or 30 s in demo mode). The bar is amber and turns crimson in the last 20%. At zero it shows "Timed out, escalating".
 - Demo timeout toggle sits under the buttons: "Demo: 30 s approval window".
 
 ### Crew voice note (the demo moment)
 - Three ways in: **Record** (20 s max), **Upload** an audio file, and **Simulate crew voice note** with the 3 sample clips (road cleared, machine broken, unclear).
-- States: recording (orange dot and timer), uploading, transcribing (20 to 30 s, with an elapsed-time counter), result.
+- States: recording (crimson dot and timer), uploading, transcribing (20 to 30 s, with an elapsed-time counter), result.
 - **AWS pipeline strip** under the buttons, so judges see AWS in the video without slides: `S3 upload → Transcribe (hi-IN) → Bedrock extraction → Step Functions approval → Plan updated`. Each step lights from real signals in `GET /state`: the upload returns, the job is in `pendingVoiceJobs`, a crew event or note appears, a plan with this `triggerEventId` is PENDING, then APPROVED. Nothing is animated on a timer.
 - Result: the Hindi transcript (Devanagari, when the API returns it) and the extracted road, machine and status as three mono fields.
 
 ### Notes feed
-Newest first, each with a mono time and a kind tag: UNCLEAR, NO CHANGE, FAILED, ESCALATED, session expired. These are plain ink text; only "needs a call" items get an orange tag.
+Newest first, each with a mono time and a kind tag: UNCLEAR, NO CHANGE, FAILED, ESCALATED, session expired. These are plain ink text; only "needs a call" items get a crimson tag. Crew events show the Hindi transcript (`transcriptHi`) under the line, or "Transcript not available".
 
 ### Machines
-A short list: ID, type, status. FREE = outline tag, ASSIGNED = ink tag with the road, BROKEN = struck-through orange tag.
+A short list: ID, type, status. FREE = outline tag, ASSIGNED = steel-blue tag with the road, BROKEN = crimson tag.
 
 ### Replay (kept minimal)
-A small control on the map: engine toggle (Snowbound, Nearest-first, Biggest-village-first), play/pause and a simulated clock ("t = 2.5 h, simulated"). After a run it shows each engine's person-hours. Split-screen comparison is cut.
+A bar at the bottom of the map: planner toggle (Snowbound, Nearest first, Biggest village first), play/pause, a scrubber and a simulated clock. The map and the headline follow the current frame whether it is playing, paused or scrubbed: people cut off, person-hours so far (summed from the frames, ending on the server's `personHoursCutOff`), and when all access is restored. Switching planner keeps the same simulated time. It shows each planner's total person-hours, the lowest in emerald. "Back to live" returns to the live state. Split-screen comparison is cut.
 
 ### Benchmark card
 Collapsed by default (`<details>`). Expanded: per metric and per baseline, wins, ties and losses, mean for each engine, our worst storm and our largest loss. A row where we lose more than we win is marked "baseline better here", never hidden. The caption always reads **"100 simulated storms on this graph with these closure rules"**, plus the commit and `k`.
@@ -116,5 +114,5 @@ Small inline banners at the top of the panel: "Busy, retrying" on HTTP 429 (back
 2. Plan card with Approve and Reject.
 3. Voice note flow and the AWS pipeline strip.
 4. Benchmark card.
-5. Phone bottom sheet.
+5. Phone layout.
 6. Replay (bare minimum).
