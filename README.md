@@ -14,7 +14,7 @@ Built for WeMakeDevs x AWS Winter Hacks 2026 by team Ascend. Work started on 17 
 6. Results are "measured in simulation", never "proven" or "guaranteed".
 7. No engineer or department uses or endorses this.
 8. ETAs in the live demo are estimates from the plan, not tracked progress.
-9. Credits: OpenStreetMap contributors (ODbL), Census of India 2011, Open-Meteo. AI tools used are listed below.
+9. Credits: OpenStreetMap contributors (ODbL), Census of India 2011, Open-Meteo. AI tools used are listed in [AI_TOOLS.md](AI_TOOLS.md).
 
 ## Repository layout
 
@@ -90,9 +90,8 @@ Fill these in after running each check. Facts marked "docs" were read from AWS d
 
 ## AI tools used
 
-- Claude (Anthropic): planning, research and code assistance
-- ChatGPT (OpenAI): planning and review
+The full list, with what each tool was used for, is in [AI_TOOLS.md](AI_TOOLS.md). Team rules for Claude Code are in [CLAUDE.md](CLAUDE.md).
 
 ## License
 
-To be added (MIT planned).
+MIT, copyright 2026 Team Ascend. See [LICENSE](LICENSE).
