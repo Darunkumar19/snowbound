@@ -71,8 +71,23 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
   graph the default seed (7) is a tie between all engines. The sample clips must name
   roads that are blocked in the chosen storm.
 - `bedrock:InvokeModel` is allowed on `*`; narrow it once the model ID is confirmed.
-- The map uses CARTO raster tiles with Leaflet; swap to OpenFreeMap if we add a vector
-  tile plugin.
+- The map uses OpenFreeMap vector tiles (Positron style) through MapLibre GL and the
+  `@maplibre/maplibre-gl-leaflet` bridge. Design rules are in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Dashboard without the API (fixture mode)
+
+To work on the dashboard before the stack is deployed, serve `frontend/` and open
+`index.html?fixture=1`:
+
+```bash
+python scripts/make_fixture.py        # rebuild frontend/fixtures/demo.json after graph or engine changes
+python -m http.server -d frontend 8000   # then open http://localhost:8000/?fixture=1
+```
+
+Fixture mode plays plans, approvals, voice notes, the timeout and replay from
+`frontend/fixtures/demo.json`, which `scripts/make_fixture.py` computes with `snowbound_core`.
+Only the Hindi transcripts are hand-written. The page shows a "Fixture data, no API" tag.
+Never record the live AWS part of the video in fixture mode.
 
 ## AWS setup checks (region ap-south-1, Mumbai)
 
