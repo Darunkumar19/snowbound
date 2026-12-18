@@ -1,0 +1,241 @@
+"""Dispatch engines: one shared assignment loop, three scoring rules (plan section 6).
+
+All engines use the same frontier, travel model, no-double-booking rule and coverage
+rule. They differ ONLY in how a (machine, frontier edge) pair is scored, so any
+benchmark difference comes from the scoring.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+from typing import Iterable, Mapping
+
+from .graph import Graph
+from .reach import hospital_connected, is_open, machine_reachable, travel_hours
+
+ENGINES = ("A", "B", "C")
+ENGINE_NAMES = {
+    "A": "Snowbound frontier heuristic",
+    "B": "Nearest-first",
+    "C": "Highest-population-first",
+}
+DEFAULT_K = 0.4
+CRIT_WEIGHT = 1.5
+# The plan mentions a depth-5 bound on the downstream search. On a 25-30 node graph an
+# unbounded search is cheap, and a bound can hide villages at the end of a long chain of
+# junctions (population 0 everywhere within the bound), which would stall every engine.
+# Set this to 5 to match the plan text exactly.
+MAX_DEPTH = None
+
+
+@dataclass(frozen=True)
+class Region:
+    nodes: frozenset
+    population: int
+    max_population: int
+    critical: bool
+    t_down: float
+
+
+EMPTY_REGION = Region(frozenset(), 0, 0, False, 0.0)
+
+
+@dataclass(frozen=True)
+class Assignment:
+    machine_id: str
+    edge_id: str
+    from_node: str
+    to_node: str
+    travel_h: float
+    clear_h: float
+    reconnects: tuple
+    marginal_population: int
+    score: float
+
+    def to_contract(self) -> dict:
+        return {
+            "machineId": self.machine_id,
+            "edgeId": self.edge_id,
+            "fromNode": self.from_node,
+            "toNode": self.to_node,
+            "etaStartMin": round(self.travel_h * 60),
+            "etaClearedMin": round((self.travel_h + self.clear_h) * 60),
+            "reconnects": list(self.reconnects),
+            "marginalPopulation": self.marginal_population,
+            "score": round(self.score, 3),
+        }
+
+
+def frontier_edges(graph: Graph, blocked: Iterable[str], R: set, exclude: Iterable[str] = ()) -> list:
+    """Blocked edges with exactly one end in R, as (edge_id, inside_node, outside_node)."""
+    excluded = set(exclude)
+    out = []
+    for eid in sorted(blocked):
+        if eid in excluded:
+            continue
+        e = graph.edges.get(eid)
+        if e is None or e.is_spine:
+            continue
+        u_in, v_in = e.u in R, e.v in R
+        if u_in and not v_in:
+            out.append((eid, e.u, e.v))
+        elif v_in and not u_in:
+            out.append((eid, e.v, e.u))
+    return out
+
+
+def downstream_region(
+    graph: Graph,
+    start: str,
+    *,
+    R: set,
+    H: set,
+    covered: set,
+    blocked: "set | frozenset",
+    clear_h: Mapping[str, float],
+    max_depth=MAX_DEPTH,
+) -> Region:
+    """Everything beyond a frontier edge that is not in R and not already covered.
+
+    The search crosses blocked and open edges alike: it measures what clearing this
+    edge eventually unlocks. Villages already in H (for example next to a hospital in a
+    closed pocket) count as population 0 because they are not cut off.
+    """
+    if start in R or start in covered:
+        return EMPTY_REGION
+    depth = {start: 0}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        if max_depth is not None and depth[node] >= max_depth:
+            continue
+        for _eid, nb in graph.adj[node]:
+            if nb in depth or nb in R or nb in covered:
+                continue
+            depth[nb] = depth[node] + 1
+            queue.append(nb)
+    nodes = frozenset(depth)
+    cut = [graph.nodes[n] for n in nodes if graph.nodes[n].is_village and n not in H]
+    t_down = 0.0
+    for eid in blocked:
+        e = graph.edges.get(eid)
+        if e is None or e.is_spine:
+            continue
+        if e.u in nodes and e.v in nodes:  # blocked roads strictly inside the region
+            t_down += clear_h.get(eid, e.clear_time_h)
+    return Region(
+        nodes=nodes,
+        population=sum(n.population for n in cut),
+        max_population=max((n.population for n in cut), default=0),
+        critical=any(graph.nodes[n].is_critical and n not in H for n in nodes),
+        t_down=t_down,
+    )
+
+
+def reconnected_villages(graph: Graph, start: str, *, R: set, H: set, blocked: "set | frozenset") -> tuple:
+    """Cut-off villages that join R as soon as the frontier edge into ``start`` opens."""
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        for eid, nb in graph.adj[node]:
+            if nb in seen or nb in R or not is_open(graph.edges[eid], blocked):
+                continue
+            seen.add(nb)
+            queue.append(nb)
+    return tuple(sorted(n for n in seen if graph.nodes[n].is_village and n not in H))
+
+
+def score(engine: str, k: float, region: Region, travel_h: float, clear_h: float) -> float:
+    if engine == "A":
+        weight = CRIT_WEIGHT if region.critical else 1.0
+        return region.population * weight / (travel_h + clear_h + k * region.t_down)
+    if engine == "B":
+        return -travel_h
+    if engine == "C":
+        # Highest-population-first: the frontier edge leading to the largest cut-off
+        # village; ties (several edges into the same region) go to the nearest machine.
+        return float(region.max_population)
+    raise ValueError(f"unknown engine {engine!r}")
+
+
+def assign(
+    graph: Graph,
+    engine: str,
+    *,
+    blocked: Iterable[str],
+    clear_h: Mapping[str, float],
+    free_machines: Mapping[str, str],
+    active_positions: Iterable[str] = (),
+    in_progress: Iterable[str] = (),
+    k: float = DEFAULT_K,
+    max_depth=MAX_DEPTH,
+) -> list:
+    """Greedy assignment shared by every engine.
+
+    free_machines: machine id -> current node, for machines that can take a job now.
+    active_positions: nodes of every working (not broken) machine, busy ones included.
+    in_progress: edges already being cleared; never re-assigned, and their regions
+    count as covered so no second machine is sent to the same villages.
+    """
+    if engine not in ENGINES:
+        raise ValueError(f"unknown engine {engine!r}")
+    blocked = set(blocked)
+    in_progress = set(in_progress)
+    R = machine_reachable(graph, blocked, list(active_positions) + list(free_machines.values()))
+    H = hospital_connected(graph, blocked)
+
+    def region_of(outside: str, covered: set) -> Region:
+        return downstream_region(
+            graph, outside, R=R, H=H, covered=covered, blocked=blocked, clear_h=clear_h, max_depth=max_depth
+        )
+
+    covered: set = set()
+    for eid in sorted(in_progress):
+        e = graph.edges.get(eid)
+        if e is None or (e.u in R) == (e.v in R):
+            continue
+        covered |= region_of(e.v if e.u in R else e.u, covered).nodes
+
+    travel = {
+        mid: travel_hours(graph, blocked, node, graph.machines[mid].speed_kmh)
+        for mid, node in free_machines.items()
+    }
+    free = dict(free_machines)
+    used_edges = set(in_progress)
+    out = []
+    while free:
+        candidates = []
+        for eid, inside, outside in frontier_edges(graph, blocked, R, exclude=used_edges):
+            region = region_of(outside, covered)
+            if region.population <= 0:
+                continue  # coverage rule: nothing new to reconnect through this edge
+            clear = clear_h.get(eid, graph.edges[eid].clear_time_h)
+            for mid in free:
+                t = travel[mid].get(inside)
+                if t is None:
+                    continue
+                s = score(engine, k, region, t, clear)
+                candidates.append((-s, t, mid, eid, inside, outside, region, clear))
+        if not candidates:
+            break
+        candidates.sort(key=lambda c: c[:4])
+        neg_s, t, mid, eid, inside, outside, region, clear = candidates[0]
+        out.append(
+            Assignment(
+                machine_id=mid,
+                edge_id=eid,
+                from_node=inside,
+                to_node=outside,
+                travel_h=t,
+                clear_h=clear,
+                reconnects=reconnected_villages(graph, outside, R=R, H=H, blocked=blocked),
+                marginal_population=region.population,
+                score=-neg_s,
+            )
+        )
+        del free[mid]
+        used_edges.add(eid)
+        covered |= region.nodes
+    return out

@@ -228,3 +228,9 @@ __marimo__/
 .aws-sam/
 .env
 samconfig.toml
+
+# Snowbound generated files
+backend/.layer/
+frontend/config.js
+frontend/graph.json
+benchmark/results.json
