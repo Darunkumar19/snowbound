@@ -2,82 +2,170 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Snowbound - snow-clearing dispatch</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"
+        integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Snowbound</h1>
-    <span class="sub">Which blocked road first, so fewer villages stay cut off from a hospital</span>
-    <button id="reset" class="ghost">Reset demo</button>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Snowbound</h1>
+      <span class="sub">Kullu valley &middot; which blocked road to clear first</span>
+    </div>
+    <div class="tags">
+      <span class="tag tag-storm">Simulated storm</span>
+      <span class="tag tag-quiet" id="placeholder-tag" hidden>Placeholder graph</span>
+      <span class="tag tag-quiet" id="fixture-tag" hidden>Fixture data, no API</span>
+    </div>
+    <button id="reset" class="btn btn-quiet">Reset demo</button>
   </header>
 
   <main>
-    <div id="map" aria-label="Map of roads, villages and machines"></div>
+    <section class="map-wrap" aria-label="Map">
+      <div id="map" aria-label="Map of roads, villages, hospitals and machines"></div>
 
-    <aside>
-      <section class="card" id="status-card">
-        <h2>Status</h2>
-        <p id="status">Loading...</p>
-        <p id="pending" class="muted"></p>
-      </section>
+      <div class="map-title">
+        <p class="eyebrow">Simulated storm closures</p>
+        <p class="map-sub">OpenStreetMap road segments<span class="region"> &middot; Kullu valley, Himachal Pradesh</span></p>
+        <p class="map-loading" id="map-loading">Loading road graph&hellip;</p>
+      </div>
 
-      <section class="card" id="plan-card">
-        <h2>Plan</h2>
-        <div id="plan"><p class="muted">No plan yet.</p></div>
-        <div class="row">
-          <button id="make-plan">Make plan</button>
-          <button id="approve" disabled>Approve</button>
-          <button id="reject" class="ghost" disabled>Reject</button>
+      <div class="legend" aria-label="Map legend">
+        <div class="lg-row"><span class="sw sw-blocked"></span>Blocked road</div>
+        <div class="lg-row"><span class="sw sw-assigned"></span>Machine assigned</div>
+        <div class="lg-row"><span class="sw sw-open"></span>Open road</div>
+        <div class="lg-row"><span class="dot dot-cut"></span>Cut off from hospital</div>
+        <div class="lg-row"><span class="dot dot-ok"></span>Connected</div>
+        <div class="lg-row"><span class="dot dot-hosp"></span>Hospital</div>
+        <div class="lg-row"><span class="dot dot-depot"></span>Depot</div>
+      </div>
+
+      <div class="replay" aria-label="Replay a simulated storm">
+        <span class="replay-label">Replay</span>
+        <div class="seg" role="radiogroup" aria-label="Engine">
+          <button role="radio" aria-checked="true" data-engine="A">Snowbound</button>
+          <button role="radio" aria-checked="false" data-engine="B">Nearest-first</button>
+          <button role="radio" aria-checked="false" data-engine="C">Biggest village first</button>
         </div>
-        <label class="muted"><input type="checkbox" id="demo-timeout" checked> Demo: 30 s approval window (otherwise 15 min)</label>
+        <button id="replay-play" class="btn btn-ink btn-sm" aria-label="Play replay">&#9654; Play</button>
+        <span class="replay-clock mono" id="replay-clock">simulated clock</span>
+      </div>
+      <p class="replay-result mono" id="replay-result" hidden></p>
+    </section>
+
+    <aside class="panel" id="panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+
+      <div id="banners" class="banners" aria-live="polite"></div>
+
+      <section class="headline">
+        <p class="eyebrow">Cut off from a hospital now</p>
+        <p class="big mono"><span id="hl-people">&ndash;</span><span class="unit">people</span></p>
+        <p class="hl-sub" id="hl-sub">in <span class="mono" id="hl-villages">&ndash;</span> villages, <span class="mono" id="hl-roads">&ndash;</span> roads blocked</p>
+        <p class="hl-plan" id="hl-plan"></p>
       </section>
 
-      <section class="card" id="voice-card">
-        <h2>Crew voice note (Hindi)</h2>
-        <div class="row">
-          <button id="record">Record</button>
-          <button id="stop" class="ghost" disabled>Stop &amp; send</button>
+      <section class="block" id="plan-block">
+        <div class="block-head">
+          <h2>Clearing plan</h2>
+          <span id="plan-stamp" class="stamp" hidden></span>
         </div>
-        <div class="row">
-          <button class="ghost sample" data-sample="cleared">Sample: road cleared</button>
-          <button class="ghost sample" data-sample="broken">Sample: JCB broken</button>
-          <button class="ghost sample" data-sample="unclear">Sample: unclear</button>
+        <button id="make-plan" class="btn btn-ink btn-wide">Plan now</button>
+        <p id="plan-meta" class="muted small"></p>
+        <div id="plan"></div>
+        <div id="decision" class="decision" hidden>
+          <div class="countdown" aria-label="Time left to approve">
+            <div class="cd-bar"><span id="cd-fill"></span></div>
+            <span class="cd-text mono" id="cd-text"></span>
+          </div>
+          <div class="row">
+            <button id="approve" class="btn btn-go">Approve</button>
+            <button id="reject" class="btn btn-quiet">Reject</button>
+          </div>
         </div>
-        <ul id="notes" class="feed"></ul>
+        <label class="toggle small">
+          <input type="checkbox" id="demo-timeout" checked>
+          <span>Demo: 30 s approval window <span class="muted">(off = 15 min)</span></span>
+        </label>
       </section>
 
-      <section class="card" id="replay-card">
-        <h2>Replay (simulated clock)</h2>
-        <div class="row">
-          <select id="replay-engine" aria-label="Engine">
-            <option value="A">A - Snowbound</option>
-            <option value="B">B - Nearest-first</option>
-            <option value="C">C - Highest population first</option>
-          </select>
-          <button id="replay">Run replay</button>
+      <section class="block" id="voice-block">
+        <div class="block-head">
+          <h2>Crew voice note <span class="hi" lang="hi">हिंदी</span></h2>
         </div>
-        <p id="replay-result" class="muted"></p>
+        <div class="row">
+          <button id="record" class="btn btn-quiet"><span class="rec-dot"></span><span id="record-label">Record</span></button>
+          <label class="btn btn-quiet" for="upload">Upload audio</label>
+          <input type="file" id="upload" accept="audio/*" hidden>
+        </div>
+        <p class="small muted sim-label">Simulate crew voice note</p>
+        <div class="row samples">
+          <button class="btn btn-sample sample" data-sample="cleared">Road cleared</button>
+          <button class="btn btn-sample sample" data-sample="broken">JCB broken</button>
+          <button class="btn btn-sample sample" data-sample="unclear">Unclear note</button>
+        </div>
+
+        <ol class="pipeline" id="pipeline" aria-label="AWS pipeline for this voice note">
+          <li data-step="s3"><span class="pl-dot"></span><b>S3</b><span>upload</span></li>
+          <li data-step="transcribe"><span class="pl-dot"></span><b>Transcribe</b><span>hi-IN</span></li>
+          <li data-step="bedrock"><span class="pl-dot"></span><b>Bedrock</b><span>extract</span></li>
+          <li data-step="sfn"><span class="pl-dot"></span><b>Step Functions</b><span>approval</span></li>
+          <li data-step="plan"><span class="pl-dot"></span><b>Plan</b><span>updated</span></li>
+        </ol>
+        <p class="pl-status small" id="pl-status">No voice note yet.</p>
+
+        <div class="voice-result" id="voice-result" hidden>
+          <p class="transcript" lang="hi" id="vr-transcript"></p>
+          <dl class="fields">
+            <div><dt>Road</dt><dd class="mono" id="vr-road">&ndash;</dd></div>
+            <div><dt>Machine</dt><dd class="mono" id="vr-machine">&ndash;</dd></div>
+            <div><dt>Status</dt><dd class="mono" id="vr-status">&ndash;</dd></div>
+          </dl>
+        </div>
       </section>
 
-      <section class="card" id="bench-card">
-        <h2>Benchmark</h2>
-        <div id="bench"><p class="muted">Not published yet.</p></div>
+      <section class="block" id="notes-block">
+        <div class="block-head"><h2>Notes</h2></div>
+        <ul id="notes" class="feed"><li class="muted">Nothing yet.</li></ul>
       </section>
+
+      <section class="block" id="machines-block">
+        <div class="block-head"><h2>Machines</h2></div>
+        <ul id="machines" class="machines"></ul>
+      </section>
+
+      <details class="block bench" id="bench-block">
+        <summary><h2>Benchmark</h2><span class="muted small" id="bench-summary">100 simulated storms</span></summary>
+        <div id="bench"><p class="muted small">Not published yet.</p></div>
+        <p class="caption">100 simulated storms on this graph with these closure rules. Measured in simulation; the planner is a heuristic, not an optimal solver.</p>
+      </details>
     </aside>
   </main>
 
-  <footer>
-    Storms are simulated. Road data: &copy; OpenStreetMap contributors (ODbL). Populations: Census 2011, approximate.
-    Not an official tool; a human approves every plan.
+  <footer class="credits">
+    <span>Roads: <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a> (ODbL)</span>
+    <span>Tiles: <a href="https://openfreemap.org">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/">OpenMapTiles</a></span>
+    <span>Populations: Census 2011 based, approximate</span>
+    <span>Storm weather: <a href="https://open-meteo.com/">Open-Meteo</a></span>
+    <span>Built with AI tools: <a href="https://github.com/Darunkumar19/snowbound/blob/main/AI_TOOLS.md">AI_TOOLS.md</a></span>
+    <span>Storms are simulated. Not an official tool. A human approves every plan.</span>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+          integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin=""></script>
+  <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"
+          integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin=""></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
+          integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin=""></script>
   <script src="config.js"></script>
+  <script src="fixture.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
