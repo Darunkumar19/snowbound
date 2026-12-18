@@ -1,0 +1,69 @@
+# Snowbound: submission writeup (draft)
+
+Draft for the Winter Hacks form. Items in [brackets] are not done or not verified yet; fill
+or delete them before submitting. Honesty rules: [PLAN.md](PLAN.md) section 1.
+
+## The person and the moment
+
+An Executive Engineer in a Kullu valley division at 6 AM after heavy snow, with a handful of
+machines and a dozen or more blocked link roads. Which road to clear first decides how long
+villages stay cut off from a hospital. In late January 2026, closures peaked at about 1,291
+roads in Himachal with 385 machines deployed (All India Radio, 24 Jan 2026). We have no
+verified Kullu-only count, so we do not state one.
+
+## What we built
+
+Snowbound is a dispatch assistant. It proposes which blocked roads each machine should clear
+first, so fewer villages stay cut off from a hospital. A crew member can send a Hindi voice
+note ("the Naggar link road is open", "JCB 3 broke down"). The note becomes a structured
+update, the plan is recomputed, and the engineer approves or rejects the new plan.
+
+- **Graph:** 36 places and 38 real OpenStreetMap road segments in the Kullu valley, three
+  hospitals, five machines.
+- **Planner:** a heuristic ("Engine A") that scores a road by the people it reconnects to a
+  hospital. Two baselines use the same simulator and assignment loop: nearest-first and
+  largest-village-first.
+- **Benchmark:** 100 simulated storms (seeds 1000 to 1099), `k` tuned on seeds 0 to 49 only.
+  Person-hours cut off: Engine A beat nearest-first in 86 storms, tied 4, lost 10. Against
+  largest-village-first: won 69, tied 16, lost 15. On hours until no village is cut off it is
+  close to both baselines (won 33, tied 43, lost 24 against nearest-first). Measured in
+  simulation, on this graph and these closure rules only. [Re-copy these numbers from
+  `snowbound_core/data/benchmark_results.json` after the final run.]
+- **Human in the loop:** nothing is applied until the engineer approves; an unanswered plan
+  times out and is escalated, not applied.
+
+## Where AWS fits
+
+See the diagram and table in [ARCHITECTURE.md](ARCHITECTURE.md): API Gateway, Lambda, S3,
+Transcribe (`hi-IN`), EventBridge, Bedrock (Nova Lite), DynamoDB with Streams, Step Functions
+(Standard, callback approval), SAM, and Amplify Hosting, all in `ap-south-1`.
+[Deployed and run end to end: not yet. Update this line after Gate 2.]
+
+Bedrock only classifies the transcript into `{road_id, machine_id, status}`. Its answer is
+checked against the graph's real road and machine IDs, and anything that does not match
+becomes a visible note instead of a change. The planner itself never calls a model.
+
+## Honest limits
+
+- Roads are OpenStreetMap segments. Which agency maintains each road is not verified.
+- Village populations are approximate (Census 2011 based, mapped by name; not yet checked
+  against the official Primary Census Abstract). Junction population 0 is an assumption.
+- Hospital "CHC Jari" is our reading of a scanned list and is unconfirmed. `isCritical` flags
+  are approximate.
+- Storm closures are simulated, not a record of any real blocked road.
+- Clearing times and machine speeds are modelling assumptions.
+- ETAs in the live demo are estimates from the plan, not tracked progress.
+- The planner is a heuristic, not an optimal solver. We report where it loses.
+- The sample voice clips are recorded for the demo. [Hindi wording checked by a native
+  speaker: not yet.]
+- No engineer or department uses or endorses this. Authentication (Cognito) is a next step.
+
+## AI tools used
+
+Listed in [AI_TOOLS.md](../AI_TOOLS.md). [Confirm the list is complete before submitting.]
+
+## Credits
+
+Road data: OpenStreetMap contributors (ODbL), obtained through Overture Maps on AWS Open
+Data. Map tiles: OpenFreeMap and OpenMapTiles. Populations: Census 2011. Storm weather:
+Open-Meteo. Leaflet and MapLibre GL are used under their open-source licences.
