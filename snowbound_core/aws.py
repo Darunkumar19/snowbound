@@ -42,7 +42,7 @@ MEDIA_FORMATS = {
     "audio/ogg": "ogg",
     "audio/flac": "flac",
 }
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # plan section 9 item 4
 
 
 def env(name: str, default: Optional[str] = None) -> str:
