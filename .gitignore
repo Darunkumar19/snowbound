@@ -234,3 +234,6 @@ backend/.layer/
 frontend/config.js
 frontend/graph.json
 benchmark/results.json
+
+# Downloaded map extracts (scripts/build_kullu_graph.py)
+.cache/

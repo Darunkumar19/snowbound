@@ -1,0 +1,838 @@
+{
+ "attribution": [
+  "Road geometry and lengths: (c) OpenStreetMap contributors, ODbL 1.0, via Overture Maps Foundation release 2026-12-16.0 (AWS Open Data, s3://overturemaps-us-west-2).",
+  "Populations: Census of India 2011 village totals, as listed by census2011.co.in (read 18 Dec 2026), not yet checked against the official Primary Census Abstract.",
+  "Health centres: NHM Himachal Pradesh delivery points notification, 10 Oct 2023 (https://nhm.hp.gov.in/storage/app/media/uploaded-files/revised-notification-of-delivery-points-10102023-1.pdf)."
+ ],
+ "assumptions": {
+  "clearTimeHours": "0.5 + 0.35 h per km for link roads; 0.5 for spine (never closes)",
+  "spine": "Kullu-Manali highway, Bhuntar to Manali, always open",
+  "depots": "Kullu and Manali, assumed staging points",
+  "isCritical": "only villages with an OSM-mapped school building nearby",
+  "overlaps": "a few edges share under 0.6 km of road where a village point sits a little off the junction; the build script prints them"
+ },
+ "nodes": [
+  {
+   "id": "N_BHUNTAR",
+   "osmPlaceNode": "n342116240",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 0,
+   "note": "spine junction; placed where the Manikaran road leaves the highway (computed), about 2.4 km north of the OSM Bhuntar town point"
+  },
+  {
+   "id": "N_KULLU",
+   "osmPlaceNode": "n287468687",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": "DH/Regional Hospital Kullu",
+   "snapToRoadM": 42,
+   "note": "spine; DH/Regional Hospital Kullu placed here; depot (assumed)"
+  },
+  {
+   "id": "N_RAISON",
+   "osmPlaceNode": "n540680647",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 97,
+   "note": "spine junction"
+  },
+  {
+   "id": "N_KATRAIN",
+   "osmPlaceNode": "n2624689702",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 63,
+   "note": "spine junction"
+  },
+  {
+   "id": "N_PATLIKUHAL",
+   "osmPlaceNode": "n848576378",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 300,
+   "note": "spine junction"
+  },
+  {
+   "id": "N_MANALI",
+   "osmPlaceNode": "n245773022",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": "CH Manali",
+   "snapToRoadM": 28,
+   "note": "spine; CH Manali placed here; depot (assumed)"
+  },
+  {
+   "id": "N_NAGGAR",
+   "osmPlaceNode": "n861687418",
+   "censusTehsil": "Kullu",
+   "censusName": "Nagar",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 23,
+   "note": ""
+  },
+  {
+   "id": "N_RUMSU",
+   "osmPlaceNode": "n1185954338",
+   "censusTehsil": "Kullu",
+   "censusName": "Up Muhal Rumsu",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 129,
+   "note": ""
+  },
+  {
+   "id": "N_J_JANA_ROAD",
+   "osmPlaceNode": null,
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 0,
+   "note": "junction where the left-bank road from Raison meets the Naggar-Jana road (computed)"
+  },
+  {
+   "id": "N_JANA",
+   "osmPlaceNode": "n8630756227",
+   "censusTehsil": "Kullu",
+   "censusName": "Jana",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 303,
+   "note": ""
+  },
+  {
+   "id": "N_HARIPUR",
+   "osmPlaceNode": "n806252555",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Haripur",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 93,
+   "note": ""
+  },
+  {
+   "id": "N_PANGAN",
+   "osmPlaceNode": "n848576347",
+   "censusTehsil": "Manali",
+   "censusName": "Muhal Pangan",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 168,
+   "note": "Kullu tehsil also lists 'Up Muhal Pangan' (586); which unit this point is in is unverified"
+  },
+  {
+   "id": "N_SAJLA",
+   "osmPlaceNode": "n806252559",
+   "censusTehsil": "Manali",
+   "censusName": "Sajla",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 56,
+   "note": ""
+  },
+  {
+   "id": "N_JAGATSUKH",
+   "osmPlaceNode": "n786582302",
+   "censusTehsil": "Manali",
+   "censusName": "Muhal Jagatsukh",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 131,
+   "note": ""
+  },
+  {
+   "id": "N_PRINI",
+   "osmPlaceNode": "n8630843714",
+   "censusTehsil": "Manali",
+   "censusName": "Muhal Prini",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 183,
+   "note": ""
+  },
+  {
+   "id": "N_ALEO",
+   "osmPlaceNode": "n8630843713",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Aleu",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 229,
+   "note": ""
+  },
+  {
+   "id": "N_HAMTA",
+   "osmPlaceNode": "n8630843711",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Hamta",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 121,
+   "note": "sub-units 'Hamta 1/7' (59) and 'Hamta 2/17' (28) not added"
+  },
+  {
+   "id": "N_J_VASHISHT",
+   "osmPlaceNode": null,
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 0,
+   "note": "junction where the Vashisht road leaves the Manali-Leh road (computed)"
+  },
+  {
+   "id": "N_VASHISHT",
+   "osmPlaceNode": "n2298138328",
+   "censusTehsil": "Manali",
+   "censusName": "Bashisht",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 171,
+   "note": ""
+  },
+  {
+   "id": "N_BAHANG",
+   "osmPlaceNode": "n864470967",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Bahang",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 53,
+   "note": ""
+  },
+  {
+   "id": "N_GOSHAL",
+   "osmPlaceNode": "n795847251",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Gaushal",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 53,
+   "note": ""
+  },
+  {
+   "id": "N_SHANAG",
+   "osmPlaceNode": "n795826238",
+   "censusTehsil": "Manali",
+   "censusName": "Up Muhal Shanag",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 5,
+   "note": ""
+  },
+  {
+   "id": "N_BURWA",
+   "osmPlaceNode": "n9775442965",
+   "censusTehsil": "Manali",
+   "censusName": "Muhal Buruwa",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 38,
+   "note": "isCritical: OSM maps 'Government Middle School' (way 574622147) here"
+  },
+  {
+   "id": "N_PALCHAN",
+   "osmPlaceNode": "n342116314",
+   "censusTehsil": "Manali",
+   "censusName": "Palchan",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 58,
+   "note": ""
+  },
+  {
+   "id": "N_KOTHI",
+   "osmPlaceNode": "n7628627073",
+   "censusTehsil": "Manali",
+   "censusName": "UP Muhal Kothi",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 48,
+   "note": ""
+  },
+  {
+   "id": "N_SOLANG",
+   "osmPlaceNode": "n402282690",
+   "censusTehsil": "Manali",
+   "censusName": "UP Muhal Solang",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/117-manali-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 78,
+   "note": ""
+  },
+  {
+   "id": "N_SHAT",
+   "osmPlaceNode": "n540736196",
+   "censusTehsil": "Kullu",
+   "censusName": "Shat",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 114,
+   "note": ""
+  },
+  {
+   "id": "N_JARI",
+   "osmPlaceNode": "n540716992",
+   "censusTehsil": "Kullu",
+   "censusName": "Jari",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": "CHC Jari (unconfirmed reading)",
+   "snapToRoadM": 35,
+   "note": "CHC Jari placed here (hospital, so never cut off); census population 2,725 not counted"
+  },
+  {
+   "id": "N_J_MALANA",
+   "osmPlaceNode": null,
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 0,
+   "note": "junction where the Malana road leaves the Manikaran road (computed)"
+  },
+  {
+   "id": "N_MALANA",
+   "osmPlaceNode": "n756382662",
+   "censusTehsil": "Kullu",
+   "censusName": "Malana",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 1060,
+   "note": "village point is about 1 km from the road end; isCritical: OSM maps a school building here (way 402025806)"
+  },
+  {
+   "id": "N_KASOL",
+   "osmPlaceNode": "n756382658",
+   "censusTehsil": null,
+   "censusName": null,
+   "censusSource": null,
+   "healthCentre": null,
+   "snapToRoadM": 58,
+   "note": "no matching census village found; treated as a junction"
+  },
+  {
+   "id": "N_MANIKARAN",
+   "osmPlaceNode": "n4397107911",
+   "censusTehsil": "Kullu",
+   "censusName": "Manikarn",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 199,
+   "note": "census unit is a large revenue unit; population of the point itself is smaller"
+  },
+  {
+   "id": "N_PULGA",
+   "osmPlaceNode": "n245772916",
+   "censusTehsil": "Kullu",
+   "censusName": "Up Muhal Pulag",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 105,
+   "note": ""
+  },
+  {
+   "id": "N_KHOKHAN",
+   "osmPlaceNode": "n10669142773",
+   "censusTehsil": "Kullu",
+   "censusName": "Khokhan",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 111,
+   "note": ""
+  },
+  {
+   "id": "N_PEEJ",
+   "osmPlaceNode": "n6665742450",
+   "censusTehsil": "Kullu",
+   "censusName": "Peej",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 519,
+   "note": ""
+  },
+  {
+   "id": "N_FOJAL",
+   "osmPlaceNode": "n8632200980",
+   "censusTehsil": "Kullu",
+   "censusName": "Fojal",
+   "censusSource": "https://www.census2011.co.in/data/subdistrict/118-kullu-kullu-himachal-pradesh.html",
+   "healthCentre": null,
+   "snapToRoadM": 40,
+   "note": ""
+  }
+ ],
+ "edges": [
+  {
+   "id": "E_SPINE_BHUNTAR_KULLU",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "residential",
+    "secondary",
+    "trunk"
+   ],
+   "lengthKm": 10.17
+  },
+  {
+   "id": "E_SPINE_KULLU_RAISON",
+   "osmNames": [
+    "Kulu Highway",
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "residential",
+    "secondary",
+    "track",
+    "trunk"
+   ],
+   "lengthKm": 15.67
+  },
+  {
+   "id": "E_SPINE_RAISON_KATRAIN",
+   "osmNames": [
+    "Kulu Highway"
+   ],
+   "osmClasses": [
+    "track",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 6.4
+  },
+  {
+   "id": "E_SPINE_KATRAIN_PATLIKUHAL",
+   "osmNames": [
+    "Kulu Highway"
+   ],
+   "osmClasses": [
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 2.53
+  },
+  {
+   "id": "E_SPINE_PATLIKUHAL_MANALI",
+   "osmNames": [
+    "Gurudwara Road",
+    "Kullu Manali Highway",
+    "Kulu Highway",
+    "School Road"
+   ],
+   "osmClasses": [
+    "living_street",
+    "residential",
+    "tertiary",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 17.17
+  },
+  {
+   "id": "E_BRIDGE_NAGGAR",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "living_street",
+    "secondary",
+    "tertiary"
+   ],
+   "lengthKm": 5.55
+  },
+  {
+   "id": "E_NAGGAR_RUMSU",
+   "osmNames": [],
+   "osmClasses": [
+    "living_street",
+    "tertiary",
+    "track"
+   ],
+   "lengthKm": 4.47
+  },
+  {
+   "id": "E_NAGGAR_JANAROAD",
+   "osmNames": [
+    "Naggar Jana road"
+   ],
+   "osmClasses": [
+    "living_street",
+    "tertiary",
+    "unclassified"
+   ],
+   "lengthKm": 3.85
+  },
+  {
+   "id": "E_RAISON_JANAROAD",
+   "osmNames": [
+    "Kulu Highway",
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "secondary",
+    "track",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 7.43
+  },
+  {
+   "id": "E_JANAROAD_JANA",
+   "osmNames": [
+    "Naggar Jana road"
+   ],
+   "osmClasses": [
+    "unclassified"
+   ],
+   "lengthKm": 7.35
+  },
+  {
+   "id": "E_NAGGAR_HARIPUR",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "living_street",
+    "secondary"
+   ],
+   "lengthKm": 5.04
+  },
+  {
+   "id": "E_PATLIKUHAL_PANGAN",
+   "osmNames": [
+    "Kulu Highway",
+    "Patlikuhal Pangan Road"
+   ],
+   "osmClasses": [
+    "tertiary",
+    "track",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 6.49
+  },
+  {
+   "id": "E_HARIPUR_SAJLA",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 4.67
+  },
+  {
+   "id": "E_SAJLA_JAGATSUKH",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 4.17
+  },
+  {
+   "id": "E_JAGATSUKH_PRINI",
+   "osmNames": [
+    "Old Kulu Highway",
+    "Prini Hamta Road"
+   ],
+   "osmClasses": [
+    "residential",
+    "secondary",
+    "unclassified"
+   ],
+   "lengthKm": 3.86
+  },
+  {
+   "id": "E_PRINI_ALEO",
+   "osmNames": [
+    "Old Kulu Highway",
+    "Prini Hamta Road"
+   ],
+   "osmClasses": [
+    "residential",
+    "secondary",
+    "unclassified"
+   ],
+   "lengthKm": 1.62
+  },
+  {
+   "id": "E_PRINI_HAMTA",
+   "osmNames": [
+    "Prini Hamta Road"
+   ],
+   "osmClasses": [
+    "residential",
+    "unclassified"
+   ],
+   "lengthKm": 5.47
+  },
+  {
+   "id": "E_ALEO_MANALI",
+   "osmNames": [
+    "Gurudwara Road",
+    "Old Kulu Highway",
+    "School Road"
+   ],
+   "osmClasses": [
+    "living_street",
+    "residential",
+    "secondary",
+    "tertiary",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 3.12
+  },
+  {
+   "id": "E_MANALI_JVASHISHT",
+   "osmNames": [
+    "Beas Bridge",
+    "Gurudwara Road",
+    "Manali-Leh",
+    "School Road"
+   ],
+   "osmClasses": [
+    "living_street",
+    "residential",
+    "tertiary",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 1.63
+  },
+  {
+   "id": "E_JVASHISHT_VASHISHT",
+   "osmNames": [
+    "Vashisht road"
+   ],
+   "osmClasses": [
+    "unclassified"
+   ],
+   "lengthKm": 1.58
+  },
+  {
+   "id": "E_JVASHISHT_BAHANG",
+   "osmNames": [
+    "Manali-Leh"
+   ],
+   "osmClasses": [
+    "trunk"
+   ],
+   "lengthKm": 2.37
+  },
+  {
+   "id": "E_BAHANG_PALCHAN",
+   "osmNames": [
+    "Manali-Leh"
+   ],
+   "osmClasses": [
+    "trunk"
+   ],
+   "lengthKm": 5.44
+  },
+  {
+   "id": "E_MANALI_GOSHAL",
+   "osmNames": [
+    "Circuit House Road",
+    "Goshal Road",
+    "Way to Hadimba"
+   ],
+   "osmClasses": [
+    "living_street",
+    "tertiary",
+    "unclassified"
+   ],
+   "lengthKm": 4.64
+  },
+  {
+   "id": "E_GOSHAL_SHANAG",
+   "osmNames": [],
+   "osmClasses": [
+    "residential",
+    "tertiary",
+    "unclassified"
+   ],
+   "lengthKm": 1.48
+  },
+  {
+   "id": "E_SHANAG_BURWA",
+   "osmNames": [
+    "Burwa Road",
+    "Shanag Road"
+   ],
+   "osmClasses": [
+    "residential",
+    "tertiary",
+    "track"
+   ],
+   "lengthKm": 2.53
+  },
+  {
+   "id": "E_BURWA_PALCHAN",
+   "osmNames": [
+    "Burwa Road",
+    "Manali-Leh"
+   ],
+   "osmClasses": [
+    "residential",
+    "track",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 3.1
+  },
+  {
+   "id": "E_PALCHAN_KOTHI",
+   "osmNames": [
+    "Manali-Leh"
+   ],
+   "osmClasses": [
+    "tertiary",
+    "track",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 2.72
+  },
+  {
+   "id": "E_PALCHAN_SOLANG",
+   "osmNames": [
+    "Manali-Leh"
+   ],
+   "osmClasses": [
+    "service",
+    "track",
+    "trunk"
+   ],
+   "lengthKm": 2.94
+  },
+  {
+   "id": "E_BHUNTAR_SHAT",
+   "osmNames": [
+    "Bhuntar Manikaran Highway"
+   ],
+   "osmClasses": [
+    "secondary",
+    "trunk"
+   ],
+   "lengthKm": 13.9
+  },
+  {
+   "id": "E_SHAT_JARI",
+   "osmNames": [
+    "Bhuntar Manikaran Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 5.64
+  },
+  {
+   "id": "E_JARI_JMALANA",
+   "osmNames": [
+    "Bhuntar Manikaran Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 2.09
+  },
+  {
+   "id": "E_JMALANA_MALANA",
+   "osmNames": [],
+   "osmClasses": [
+    "unclassified"
+   ],
+   "lengthKm": 11.62
+  },
+  {
+   "id": "E_JMALANA_KASOL",
+   "osmNames": [
+    "Bhuntar Manikaran Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 6.66
+  },
+  {
+   "id": "E_KASOL_MANIKARAN",
+   "osmNames": [
+    "Bhuntar Manikaran Highway"
+   ],
+   "osmClasses": [
+    "secondary"
+   ],
+   "lengthKm": 3.67
+  },
+  {
+   "id": "E_MANIKARAN_PULGA",
+   "osmNames": [
+    "Barshaini to Tosh",
+    "Bhuntar Manikaran Highway",
+    "Manikaran Barshaini Road"
+   ],
+   "osmClasses": [
+    "secondary",
+    "unclassified"
+   ],
+   "lengthKm": 15.82
+  },
+  {
+   "id": "E_BHUNTAR_KHOKHAN",
+   "osmNames": [
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "secondary",
+    "service",
+    "trunk",
+    "unclassified"
+   ],
+   "lengthKm": 4.99
+  },
+  {
+   "id": "E_KULLU_PEEJ",
+   "osmNames": [
+    "Kullu Telang Road",
+    "Old Kulu Highway"
+   ],
+   "osmClasses": [
+    "residential",
+    "secondary",
+    "tertiary",
+    "unclassified"
+   ],
+   "lengthKm": 11.2
+  },
+  {
+   "id": "E_KATRAIN_FOJAL",
+   "osmNames": [
+    "Jolling to Dhumaldev ka Mandir",
+    "Old Kullu Manali Highway NH21",
+    "Old Kullu-Manali Highway NH21",
+    "Phojal road"
+   ],
+   "osmClasses": [
+    "secondary",
+    "tertiary",
+    "unclassified"
+   ],
+   "lengthKm": 6.65
+  }
+ ]
+}
