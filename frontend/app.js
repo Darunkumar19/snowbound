@@ -57,6 +57,7 @@ async function api(method, path, body) {
     if (!res.ok) {
       const err = new Error(data.error || `HTTP ${res.status}`);
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     return data;
@@ -676,6 +677,7 @@ function renderPlan(p) {
     }
   }
   box.append(t);
+  box.append(el("p", "Reconnects now (the People column): villages this road joins to a hospital on its own, today. Opens the way to: everyone behind the road, including villages that also need other roads cleared. ETAs are plan estimates from the plan time, and machine positions are plan positions, not live tracking.", "idle plan-note"));
   if (p.idleMachines?.length) box.append(el("p", `Idle: ${p.idleMachines.join(", ")} (nothing more to reconnect).`, "idle"));
   if (p.metrics) {
     const tot = el("div", undefined, "totals");
@@ -708,7 +710,7 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
-const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR" };
+const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR", INFO: "NOTE" };
 const NEEDS_CALL = new Set(["UNCLEAR", "FAILED", "ESCALATED", "ERROR"]);
 function renderNotes(notes, events) {
   const ul = $("notes");
@@ -824,6 +826,7 @@ function renderVoice(s) {
   if (voice.phase === "recording") return setPipeline({}, "Recording... press Stop & send when done (20 s max).");
   if (voice.phase === "uploading") return setPipeline({ s3: "active" }, `Uploading ${voice.label} to S3...`);
   if (voice.phase === "error") return setPipeline({ s3: "stop" }, voice.error);
+  if (voice.phase === "unavailable") return setPipeline({}, voice.error); // not a failure of the app: plain text, no red step
 
   const pending = (s.pendingVoiceJobs || []).includes(voice.eventId);
   const event = (s.events || []).find((e) => e.eventId === voice.eventId);
@@ -879,6 +882,15 @@ function voiceAccepted(res) {
 }
 function voiceFailed(err) {
   if (!voice) return;
+  // 503 = the account cannot use Transcribe (Free plan) or the sample clip is not uploaded:
+  // say so quietly instead of showing a red failure.
+  if (err.status === 503) {
+    voice.phase = "unavailable";
+    voice.error = `${err.message} (Voice notes need Amazon Transcribe, which needs a paid AWS plan.)`;
+    localNotes.push({ t: Date.now(), kind: "INFO", text: voice.error });
+    renderVoice(current || {});
+    return;
+  }
   voice.phase = "error";
   voice.error = err.status === 409 && /reset/.test(err.message)
     ? "Session was reset while uploading. The note was dropped; please send it again."
@@ -930,8 +942,20 @@ async function act(fn, button, busyText) {
 
 // ------------------------------------------------------------------ buttons
 $("make-plan").onclick = (e) => act(() => api("POST", "/plans"), e.currentTarget, "Planning...");
-$("approve").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan.planId}/decision`, { decision: "APPROVE" }), e.currentTarget, "Approving...");
-$("reject").onclick = (e) => act(() => api("POST", `/plans/${current.currentPlan.planId}/decision`, { decision: "REJECT" }), e.currentTarget, "Rejecting...");
+// A plan shows as PENDING a moment before its approval workflow has stored the callback token;
+// a decision in that gap gets 409 "not waiting for a decision" with status PENDING. Try once more.
+async function decide(decision) {
+  const path = `/plans/${current.currentPlan.planId}/decision`;
+  try {
+    return await api("POST", path, { decision });
+  } catch (err) {
+    if (err.status !== 409 || !/not waiting/.test(err.message) || err.data?.status !== "PENDING") throw err;
+    await new Promise((ok) => setTimeout(ok, 2500));
+    return api("POST", path, { decision });
+  }
+}
+$("approve").onclick = (e) => act(() => decide("APPROVE"), e.currentTarget, "Approving...");
+$("reject").onclick = (e) => act(() => decide("REJECT"), e.currentTarget, "Rejecting...");
 // Theme: index.html sets it before paint; the button stores a choice, otherwise follow the system.
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;

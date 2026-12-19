@@ -195,8 +195,8 @@ main.panel-closed { grid-template-columns: 1fr 0; }
 }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button {
-  flex: 1; font: 500 12px/1 var(--sans); padding: 8px 6px; border: 0; background: var(--panel);
-  color: var(--ink-2); cursor: pointer; white-space: nowrap;
+  flex: 1 1 0; min-width: 0; font: 500 12px/1.15 var(--sans); padding: 8px 6px; border: 0; background: var(--panel);
+  color: var(--ink-2); cursor: pointer; white-space: normal; overflow-wrap: anywhere;
 }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--panel); }
@@ -294,6 +294,7 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 .assign-table .road { font-weight: 500; display: block; }
 .assign-table .vill { display: block; color: var(--ink-2); font-size: 12px; }
 .idle { font-size: 12px; color: var(--ink-2); }
+.plan-note { margin-top: var(--s1); line-height: 1.4; }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
 .totals > div { border: 1px solid var(--line-soft); border-radius: 6px; padding: var(--s1) 12px; }
 .totals .v { font: 600 18px var(--mono); font-variant-numeric: tabular-nums; }
@@ -469,6 +470,16 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
   .pipeline li { padding-left: 22px; }
   .pipeline li + li::before { left: 3px; width: 14px; }
   .brand .sub { display: none; }
+  .pipeline li { gap: 4px; }
+  .pipeline li b { font-size: 11px; }
+  #placeholder-tag, #fixture-tag { display: none; }
+}
+/* Between phone and wide desktop the map is too narrow for the legend and the replay card side by side:
+   stack them, so the planner selector is never cut off by the side panel. */
+@media (min-width: 861px) and (max-width: 1250px) {
+  .hud { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; grid-template-areas: "title" "." "legend" "replay"; gap: var(--s1); }
+  .legend { justify-self: start; }
+  .replay { max-width: none; min-width: 0; }
 }
 @media (max-width: 860px) {
   :root { --top: 52px; }
@@ -494,6 +505,19 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
   .kpi, .block { padding-left: var(--s2); padding-right: var(--s2); }
   .kpi-big .num { font-size: 52px; }
   .cmp-row { grid-template-columns: 110px 1fr 64px; }
+}
+
+@media (max-width: 560px) {
+  /* Five pipeline steps side by side, label under the dot, instead of a row that scrolls off screen. */
+  .pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; overflow: visible; }
+  .pipeline li { flex-direction: column; gap: 2px; padding: 2px 0; white-space: normal; text-align: center; font-size: 10px; line-height: 1.15; }
+  .pipeline li:first-child { padding-left: 0; }
+  .pipeline li + li::before { display: none; }
+  .transport { gap: 8px; }
+  #replay-play { flex: 1 1 auto; min-width: 0; }
+  .replay-clock { min-width: 0; text-align: left; }
+  .cmp-row { grid-template-columns: 84px 1fr 56px; gap: 8px; }
+  .seg button { font-size: 11px; padding: 8px 3px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

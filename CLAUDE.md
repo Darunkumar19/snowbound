@@ -33,7 +33,7 @@ Snowbound is team Ascend's entry to WeMakeDevs x AWS Winter Hacks 2026 (17 to 20
 6. Say "measured in simulation", never "proven" or "guaranteed".
 7. Never claim an engineer or department uses or endorses this.
 8. ETAs in the live demo are plan estimates, not tracked progress.
-9. List every AI tool in [AI_TOOLS.md](AI_TOOLS.md). Credit OpenStreetMap (ODbL), Census 2011 and Open-Meteo.
+9. List every AI tool in [AI_TOOLS.md](AI_TOOLS.md). Credit OpenStreetMap (ODbL) and Census 2011. (Open-Meteo is not used, so it is not credited.)
 
 Never invent facts, numbers, citations or AWS behaviour. If something is unverified, label it.
 

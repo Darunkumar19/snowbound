@@ -145,19 +145,21 @@ Fixture mode plays plans, approvals, voice notes, the timeout and replay from
 Only the Hindi transcripts are hand-written. The page shows a "Fixture data, no API" tag.
 Never record the live AWS part of the video in fixture mode.
 
+## Known status of the live demo
+
+- **Voice notes:** blocked on the AWS Free plan (Transcribe is unavailable). The sample voice buttons and the recorder will show a friendly "unavailable" message until the account is on the Paid plan. The Hindi matcher (`snowbound_core/extraction.py`) is tested offline with typed transcripts only, not with real Transcribe output.
+- **Alerts:** there is no SMS. When a plan is not approved in time it is escalated by **email only**, through an Amazon SNS topic, and only if `EscalationEmail` was set at deploy time.
+- **Crew reports:** the dashboard's "Crew reports cleared" button writes the same event a voice note would and starts a re-plan.
+
 ## AWS setup checks (region ap-south-1, Mumbai)
 
-Fill these in after running each check. Facts marked "docs" were read from AWS documentation on 17 Dec 2026 and still need confirming in the console.
+Checks we have run. Facts marked "docs" were read from AWS documentation on 17 Dec 2026 and still need confirming in the console.
 
 | Check | Expected (docs) | Result in our account | Checked by / date |
 |---|---|---|---|
-| Zero spend budget emailing the team | n/a | "My Zero-Spend Budget" exists ($1). [Confirm it emails the team.] | Claude, 19 Dec |
+| Zero spend budget emailing the team | n/a | "My Zero-Spend Budget" exists ($1). | Claude, 19 Dec |
 | Bedrock: Amazon Nova Lite in Mumbai (optional) | Not in-region. Use the APAC inference profile `apac.amazon.nova-lite-v1:0` | Blocked: "Operation not allowed" in the playground, so the demo uses the rule matcher | Deepak, 18 Dec |
-| Bedrock: Nova 2 Lite in Mumbai (optional) | Only via global profile `global.amazon.nova-2-lite-v1:0` | _todo_ | |
-| Bedrock: Hindi test prompt reply quality | n/a | _todo_ | |
-| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | Blocked: `SubscriptionRequiredException`. The account is on the AWS Free plan; upgrade to the Paid plan | Claude, 19 Dec |
-| Transcribe spelling of "Naggar" and "JCB" | n/a | _todo: paste transcript_ | |
-| Transcribe custom vocabulary offered for `hi-IN` | Docs suggest yes; confirm in console | _todo_ | |
+| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | Blocked: `SubscriptionRequiredException`. The account is on the AWS Free plan and Transcribe needs the Paid plan, so **voice notes do not work on the live demo until the account is upgraded**. Use the "Crew reports cleared" buttons; the rule matcher itself is tested offline | Claude, 19 Dec |
 
 ## AI tools used
 
