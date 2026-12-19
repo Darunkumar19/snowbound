@@ -234,7 +234,7 @@ function roadPopup(e) {
   else if (a) box.append(popRow("Machine", `${a.machineId}, in the plan`, "num"));
   if (a) {
     box.append(popRow("Clear by", `${fmtMin(a.etaClearedMin)} (plan estimate)`, "num"));
-    if (a.marginalPopulation) box.append(popRow("Reconnects", `${fmt(a.marginalPopulation)} people`, "num"));
+    box.append(popRow("Reconnects", reconnectText(a), "num"));
   }
   if (blocked && m) box.append(crewButton(e.id, "btn btn-go btn-sm btn-wide"));
   return box;
@@ -257,6 +257,12 @@ function nodePopup(n) {
     }
   }
   return box;
+}
+
+function reconnectText(a) {
+  const now = reconnectsNow(a), behind = a.marginalPopulation || 0;
+  if (behind > now) return `${fmt(now)} now, opens the way to ${fmt(behind)}`;
+  return `${fmt(now)} people`;
 }
 
 function highlightRoad(id, on) {
@@ -476,8 +482,18 @@ function renderBanners() {
   }
 }
 
+// People a road reconnects on its own, now: the villages in its "reconnects" list.
+// marginalPopulation is everyone behind the road, some of whom need further roads cleared
+// too, so it is shown only as "opens the way to".
+const reconnectsNow = (a) => popOf(a.reconnects || []);
+
+// People back in reach of a hospital once every road in the plan is open: cut off now minus
+// cut off afterwards. Summing marginalPopulation would count the same people several times.
 function planPeople(p) {
-  return (p?.assignments || []).reduce((t, a) => t + (a.marginalPopulation || 0), 0);
+  if (!current || !p?.assignments?.length) return 0;
+  const blocked = current.blockedEdges || [];
+  const planned = new Set(p.assignments.map((a) => a.edgeId));
+  return popOf(cutOffFromState(blocked)) - popOf(cutOffFromState(blocked.filter((e) => !planned.has(e))));
 }
 
 function renderHeadlinePlan(p) {
@@ -561,7 +577,7 @@ function renderPlan(p) {
   const cg = el("colgroup");
   ["c-mid", "c-road", "c-time", "c-time", "c-people"].forEach((c) => cg.append(el("col", undefined, c)));
   const hr = el("tr");
-  [["Machine"], ["Road and reconnects"], ["Start", "num"], ["Clear by", "num"], ["People", "num"]].forEach(([h, c]) => hr.append(el("th", h, c)));
+  [["Machine"], ["Road and reconnects"], ["Start", "num"], ["Clear by", "num"], ["People", "num", "Reconnected by this road alone, now"]].forEach(([h, c, t]) => { const th = el("th", h, c); if (t) th.title = t; hr.append(th); });
   t.append(cg, el("thead"), el("tbody"));
   t.tHead.append(hr);
   for (const a of p.assignments) {
@@ -571,7 +587,9 @@ function renderPlan(p) {
     const rt = el("td");
     rt.append(el("span", road, "road"));
     const vill = (a.reconnects || []).map((v) => graph.nodeById[v]?.name || v).join(", ");
-    rt.append(el("span", vill ? `Reconnects ${vill}` : "Opens the way to a cut-off village", "vill"));
+    const behind = (a.marginalPopulation || 0) - reconnectsNow(a);
+    rt.append(el("span", vill ? `Reconnects ${vill}` : "Reconnects no village on its own", "vill"));
+    if (behind > 0) rt.append(el("span", `Opens the way to ${fmt(a.marginalPopulation)} people behind it`, "vill"));
     if (p.status === "APPROVED" && !replaying) {
       const m = machineOn(a.edgeId);
       if (m && m.id === a.machineId) rt.append(crewButton(a.edgeId));
@@ -585,7 +603,7 @@ function renderPlan(p) {
       td.append(document.createTextNode(fmtMin(m)), el("br"), el("span", "est.", "est"));
       tr.append(td);
     }
-    tr.append(el("td", fmt(a.marginalPopulation), "num"));
+    tr.append(el("td", fmt(reconnectsNow(a)), "num"));
     t.tBodies[0].append(tr);
   }
   box.append(t);
@@ -621,7 +639,7 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
-const NOTE_LABEL = { REPORT: "CREW REPORT", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR" };
+const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR" };
 const NEEDS_CALL = new Set(["UNCLEAR", "FAILED", "ESCALATED", "ERROR"]);
 function renderNotes(notes, events) {
   const ul = $("notes");
@@ -629,9 +647,12 @@ function renderNotes(notes, events) {
   const roadName = (id) => graph.edgeById[id]?.name || id;
   const items = [
     ...(events || []).map((e) => ({
-      // A voice event always has a transcript; one without came from the "Crew reports cleared" button.
-      t: Date.parse(e.ts), kind: e.transcriptHi == null ? "REPORT" : "CREW", tx: e.transcriptHi == null ? undefined : e.transcriptHi,
-      text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", "),
+      // "dashboard": the dispatcher pressed "Crew reports cleared". Say so, so it never reads as a voice note.
+      ...(e.source === "dashboard"
+        ? { t: Date.parse(e.ts), kind: "REPORT", tx: undefined,
+            text: `Entered by the dispatcher: crew reported ${roadName(e.roadId)} cleared${e.machineId ? ` (${e.machineId})` : ""}. No voice note.` }
+        : { t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
+            text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", ") }),
     })),
     ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
@@ -641,7 +662,7 @@ function renderNotes(notes, events) {
     const li = el("li");
     li.append(el("span", clock(i.t), "t"));
     const body = el("span");
-    body.append(el("span", NOTE_LABEL[i.kind] || i.kind, `kind ${NEEDS_CALL.has(i.kind) ? "call" : i.kind === "CREW" || i.kind === "REPORT" ? "crew" : ""}`));
+    body.append(el("span", NOTE_LABEL[i.kind] || i.kind, `kind ${NEEDS_CALL.has(i.kind) ? "call" : i.kind === "CREW" ? "crew" : ""}`));
     body.append(document.createTextNode(i.text || ""));
     // tx undefined: not a voice item. "" : a voice item whose transcript did not come back.
     if (i.tx) { const q = el("span", i.tx, "tx"); q.lang = "hi"; body.append(q); }
