@@ -55,8 +55,9 @@ def initial_state(graph: Graph, now_ms: int, seed: int = DEMO_STORM_SEED) -> dic
 
 def clamp_timeout(value: object) -> int:
     try:
-        n = int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+        number = float(value)  # type: ignore[arg-type]
+        n = int(number)  # "30.5" -> 30; nan and inf fall to the default
+    except (TypeError, ValueError, OverflowError):
         return DEFAULT_APPROVAL_TIMEOUT_S
     return max(MIN_APPROVAL_TIMEOUT_S, min(MAX_APPROVAL_TIMEOUT_S, n))
 
