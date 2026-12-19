@@ -543,6 +543,56 @@ function crewReport(edgeId, button) {
   return act(() => api("POST", "/crew-report", { roadId: edgeId }), button, "Reporting...");
 }
 
+// ------------------------------------------------------------------ why this dispatch
+// Plain text from the numbers Engine A already used (plan item 12). No model writes it.
+function hospitalAfterOpening(edgeId) {
+  const e = graph.edgeById[edgeId];
+  if (!e) return null;
+  const blocked = new Set((current?.blockedEdges || []).filter((id) => id !== edgeId));
+  const adj = {};
+  for (const x of graph.edges) {
+    if (!x.isSpine && blocked.has(x.id)) continue;
+    (adj[x.u] ||= []).push(x.v);
+    (adj[x.v] ||= []).push(x.u);
+  }
+  const seen = new Set([e.u, e.v]);
+  const queue = [e.u, e.v];
+  while (queue.length) {
+    const n = queue.shift();
+    if (graph.nodeById[n]?.isHospital) return graph.nodeById[n];
+    for (const nb of adj[n] || []) if (!seen.has(nb)) { seen.add(nb); queue.push(nb); }
+  }
+  return null;
+}
+
+function explainAssignment(a) {
+  const lines = [];
+  const now = reconnectsNow(a);
+  const names = (a.reconnects || []).map((v) => graph.nodeById[v]?.name || v);
+  const hosp = names.length ? hospitalAfterOpening(a.edgeId) : null;
+  if (names.length) {
+    lines.push(`Opening it reconnects ${names.join(", ")} (${fmt(now)} people)${hosp ? ` to the hospital at ${hosp.name}` : ""}.`);
+  }
+  const w = a.why;
+  if (w) {
+    if (w.critical) lines.push("A village behind it is flagged critical (approximate flag), so its people count 1.5 times.");
+    if (w.competingRoads > 0) lines.push(`Chosen over ${w.competingRoads} other blocked road${w.competingRoads > 1 ? "s" : ""} by Engine A's score: people behind the road per hour of travel and clearing.`);
+    if (w.runnerUpMachine == null) {
+      lines.push(`${a.machineId} is the only free machine that can reach it.`);
+    } else {
+      const delay = (w.runnerUpStartMin || 0) - (a.etaStartMin || 0);
+      if (delay > 0) {
+        lines.push(`${a.machineId} can start in ${fmtMin(a.etaStartMin)}; the next free machine, ${w.runnerUpMachine}, would need ${fmtMin(w.runnerUpStartMin)}.`);
+        if (now > 0) lines.push(`Waiting for ${w.runnerUpMachine} would keep ${fmt(now)} people cut off about ${fmtMin(delay)} longer, roughly ${fmt((now * delay) / 60)} person-hours (estimate).`);
+      } else {
+        lines.push(`${w.runnerUpMachine} could start as soon; ${a.machineId} was picked, and ${w.runnerUpMachine} stays free for another road.`);
+      }
+    }
+    if (w.downstreamBlockedHours > 0) lines.push(`Beyond it, about ${w.downstreamBlockedHours.toFixed(1)} h of blocked road still needs clearing to reach everyone (estimate).`);
+  }
+  return lines;
+}
+
 function renderPlan(p) {
   const box = $("plan");
   box.replaceChildren();
@@ -605,6 +655,23 @@ function renderPlan(p) {
     }
     tr.append(el("td", fmt(reconnectsNow(a)), "num"));
     t.tBodies[0].append(tr);
+    const lines = explainAssignment(a);
+    if (lines.length) {
+      tr.classList.add("has-why");
+      const wr = el("tr", undefined, "why-row");
+      const td = el("td");
+      td.colSpan = 5;
+      const d = el("details", undefined, "why");
+      d.append(el("summary", `Why ${a.machineId} goes here`));
+      const ul = el("ul");
+      lines.forEach((x) => ul.append(el("li", x)));
+      d.append(ul);
+      td.append(d);
+      wr.append(td);
+      wr.addEventListener("mouseenter", () => highlightRoad(a.edgeId, true));
+      wr.addEventListener("mouseleave", () => highlightRoad(a.edgeId, false));
+      t.tBodies[0].append(wr);
+    }
   }
   box.append(t);
   if (p.idleMachines?.length) box.append(el("p", `Idle: ${p.idleMachines.join(", ")} (nothing more to reconnect).`, "idle"));

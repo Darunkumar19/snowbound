@@ -103,7 +103,8 @@ def test_contract_shape():
     g, blocked = crit_graph()
     a = assign(g, "A", blocked=blocked, clear_h=_clear(g), free_machines=_free(g))[0].to_contract()
     assert set(a) == {"machineId", "edgeId", "fromNode", "toNode", "etaStartMin", "etaClearedMin",
-                      "reconnects", "marginalPopulation", "score"}
+                      "reconnects", "marginalPopulation", "score", "why"}  # "why": extra, not in the contract file
+    assert set(a["why"]) == {"critical", "downstreamBlockedHours", "runnerUpMachine", "runnerUpStartMin", "competingRoads"}
     assert a["reconnects"] == ["V1"]
     assert a["etaStartMin"] == 12 and a["etaClearedMin"] == 72
 
