@@ -186,6 +186,13 @@ def test_voice_quota_stops_at_the_daily_limit(env, monkeypatch):
     assert [aws.take_voice_quota() for _ in range(3)] == [True, True, False]
 
 
+def test_failed_transcribe_start_gives_the_quota_slot_back(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_DAY", "1")
+    assert aws.take_voice_quota()
+    aws.refund_voice_quota()
+    assert aws.take_voice_quota() and not aws.take_voice_quota()
+
+
 def test_voice_update_refuses_when_session_has_too_many_jobs_in_flight(env):
     spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
     api = importlib.util.module_from_spec(spec)

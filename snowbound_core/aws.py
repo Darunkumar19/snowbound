@@ -200,6 +200,20 @@ def take_voice_quota() -> bool:
     return True
 
 
+def refund_voice_quota() -> None:
+    """Give back a slot taken by take_voice_quota when the Transcribe job did not start."""
+    try:
+        table().update_item(
+            Key={"PK": "QUOTA#voice", "SK": time.strftime("%Y-%m-%d", time.gmtime())},
+            UpdateExpression="ADD jobs :minus",
+            ConditionExpression="jobs > :zero",
+            ExpressionAttributeValues={":minus": -1, ":zero": 0},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
 def put_note(session_id: str, kind: str, text: str, event_id: Optional[str] = None, **extra: Any) -> None:
     note_id = event_id or ids.new_event_id()
     item = {

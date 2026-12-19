@@ -124,21 +124,45 @@ def _names(items) -> dict[tuple, str]:
     return out
 
 
+_NEGATION_REACH = 2  # tokens: "नहीं खुली", "खुली नहीं है", "अभी तक नहीं खुली"
+
+
+def _status_positions(tokens: list[str]) -> dict[str, list[int]]:
+    out: dict[str, list[int]] = {}
+    for i, w in enumerate(tokens):
+        for s, stems in _STATUS_STEMS.items():
+            if (w in stems) if s == "BLOCKED" else w.startswith(stems):
+                out.setdefault(s, []).append(i)
+    return out
+
+
 def match_update(graph: Graph, transcript: str) -> Optional[dict]:
-    """Exactly one road (or machine) and one status word, no negation; else None (UNCLEAR)."""
+    """One road (or one machine) and one kind of status; else None (UNCLEAR).
+
+    A negation within two tokens of a status word ("नहीं खुली") makes the note UNCLEAR;
+    one elsewhere ("कोई दिक्कत नहीं, नग्गर रोड खुल गई") does not. A note that reports a
+    breakdown and a road change together is UNCLEAR too: one note becomes one update, so
+    dropping either half silently would be wrong.
+    """
     tokens = _tokens(transcript[:2000] if transcript else "")
-    if not tokens or _NEGATION & set(tokens):
+    if not tokens:
         return None
+    positions = _status_positions(tokens)
+    status_at = [i for idx in positions.values() for i in idx]
+    for n, w in enumerate(tokens):
+        if w in _NEGATION and any(abs(n - i) <= _NEGATION_REACH for i in status_at):
+            return None
     roads = _find(tokens, _names((eid, (graph.edges[eid].name, *graph.edges[eid].aliases))
                                  for eid in graph.link_edge_ids))
     machines = _find(tokens, _names((mid, m.aliases) for mid, m in graph.machines.items()))
-    said = {s for s, stems in _STATUS_STEMS.items()
-            if any(w in stems if s == "BLOCKED" else w.startswith(stems) for w in tokens)}
+    said = set(positions)
     road = next(iter(roads)) if len(roads) == 1 else None
     machine = next(iter(machines)) if len(machines) == 1 else None
+    road_said = said & {"CLEARED", "BLOCKED"}
+    if "MACHINE_BROKEN" in said and road_said:
+        return None
     if "MACHINE_BROKEN" in said and machine:
         return _validate({"status": "MACHINE_BROKEN", "road_id": road, "machine_id": machine}, graph)
-    road_said = said & {"CLEARED", "BLOCKED"}
     if road and len(road_said) == 1 and not machines - {machine}:
         return _validate({"status": road_said.pop(), "road_id": road, "machine_id": machine}, graph)
     return None

@@ -143,6 +143,7 @@ def post_voice_update(sid: str, event: dict) -> dict:
     try:
         aws.start_transcription(sid, event_id, key)
     except aws.ClientError as exc:
+        aws.refund_voice_quota()  # no job started, so it does not count against today's limit
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
         raise

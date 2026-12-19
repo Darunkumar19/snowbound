@@ -96,6 +96,14 @@ def _upd(status, road=None, machine=None):
         ("नग्गर रोड और सोलंग रोड खुल गई", None),
         ("नग्गर रोड खुल गई, सोलंग रोड बंद है", None),
         ("नग्गर रोड पर बंदे काम कर रहे हैं", None),
+        # a breakdown and a road change in one note: one update cannot hold both
+        ("जेसीबी तीन खराब, नग्गर रोड बंद", None),
+        ("सोलंग रोड बंद है, जेसीबी दो खराब है", None),
+        ("नग्गर रोड पर जेसीबी तीन खराब हो गई", _upd("MACHINE_BROKEN", "E_BRIDGE_NAGGAR", "JCB-03")),
+        # negation counts only next to a status word
+        ("कोई दिक्कत नहीं, नग्गर रोड खुल गई", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        ("नग्गर रोड खुली नहीं है", None),
+        ("नग्गर रोड अभी तक नहीं खुली", None),
         ("", None),
     ],
 )
