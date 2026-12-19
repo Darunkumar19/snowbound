@@ -7,7 +7,7 @@
   "replanPending": false,
   "currentPlan": { "...": "plan contract above, plus approvalDeadline" },
   "notes": [{"ts": "2026-12-18T06:05:00+05:30", "kind": "UNCLEAR", "message": "could not understand crew note", "transcriptHi": "..."}],
-  "events": [{"eventId": "...", "roadId": "E_...", "machineId": "JCB-03", "status": "CLEARED"}],
+  "events": [{"eventId": "...", "roadId": "E_...", "machineId": "JCB-03", "status": "CLEARED", "transcriptHi": "..."}],
   "benchmark": {
     "commit": "abc1234", "testSeeds": 100,
     "personHoursCutOff": {"vsB": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}, "vsC": {"winRate": 0.0, "tieRate": 0.0, "lossRate": 0.0}},

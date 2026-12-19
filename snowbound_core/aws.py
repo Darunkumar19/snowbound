@@ -25,7 +25,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from . import ids
-from .extraction import build_prompt, parse_extraction
+from .extraction import build_prompt, match_update, parse_extraction
 from .graph import load_default_graph
 from .state import clamp_timeout, initial_state, plan_for_state
 
@@ -43,6 +43,9 @@ MEDIA_FORMATS = {
     "audio/flac": "flac",
 }
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # plan section 9 item 4
+# Transcribe is billed per job and the API is public, so cap it: a few voice notes in
+# flight per session, and a stack-wide daily total (template parameter VoiceJobsPerDay).
+MAX_PENDING_VOICE_JOBS = 3
 
 
 def env(name: str, default: Optional[str] = None) -> str:
@@ -174,6 +177,37 @@ def remove_pending_job(session_id: str, event_id: str) -> None:
             UpdateExpression="REMOVE pendingVoiceJobs.#e",
             ConditionExpression="attribute_exists(PK)",
             ExpressionAttributeNames={"#e": event_id},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
+def take_voice_quota() -> bool:
+    """Count one Transcribe job against today's (UTC) stack-wide limit; False once it is used up."""
+    limit = int(os.environ.get("VOICE_JOBS_PER_DAY", "200"))
+    try:
+        table().update_item(
+            Key={"PK": "QUOTA#voice", "SK": time.strftime("%Y-%m-%d", time.gmtime())},
+            UpdateExpression="ADD jobs :one SET expiresAt = :x",
+            ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
+            ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
+
+
+def refund_voice_quota() -> None:
+    """Give back a slot taken by take_voice_quota when the Transcribe job did not start."""
+    try:
+        table().update_item(
+            Key={"PK": "QUOTA#voice", "SK": time.strftime("%Y-%m-%d", time.gmtime())},
+            UpdateExpression="ADD jobs :minus",
+            ConditionExpression="jobs > :zero",
+            ExpressionAttributeValues={":minus": -1, ":zero": 0},
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
@@ -621,7 +655,10 @@ def read_transcript(session_id: str, event_id: str) -> str:
 
 
 def extract_update(transcript: str) -> Optional[dict]:
+    """Rule matcher by default; Bedrock only when the stack sets EXTRACTOR=bedrock."""
     graph = load_default_graph()
+    if os.environ.get("EXTRACTOR", "rules") != "bedrock":
+        return match_update(graph, transcript)
     resp = bedrock().converse(
         modelId=env("BEDROCK_MODEL_ID"),
         messages=[{"role": "user", "content": [{"text": build_prompt(graph, transcript)}]}],

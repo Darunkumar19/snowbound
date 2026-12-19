@@ -1,13 +1,16 @@
-"""Bedrock prompt and strict validation of its answer (plan section 9, item 14).
+"""Turn a crew transcript into {status, road_id, machine_id} (plan section 9, item 14).
 
-The model only picks ids from lists we give it. Code validates every id against the
-graph before anything is written; anything else becomes a NOTE#, never an EVENT#.
+Two ways in, one validator: `match_update` finds the graph's own aliases and a few
+status words in the text (the default, no model needed); `build_prompt` +
+`parse_extraction` do the same job through Bedrock when EXTRACTOR=bedrock. Either
+answer is checked against the graph; anything unclear becomes a NOTE#, never an EVENT#.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Optional
 
 from .graph import Graph
@@ -70,4 +73,96 @@ def parse_extraction(text: str, graph: Graph) -> Optional[dict]:
             continue
         if isinstance(obj, dict):
             return _validate(obj, graph)
+    return None
+
+
+# ------------------------------------------------------------------ rule matcher
+
+# Status words after normalising, Hindi as Transcribe writes it (hi-IN) plus Roman Hinglish.
+# Verb stems match the start of a token (खुल -> खुली, खुला); BLOCKED words only whole
+# tokens, so बंदे ("guys") is not बंद.
+_STATUS_STEMS = {
+    "CLEARED": ("खुल", "खोल", "साफ", "क्लियर", "चालू", "khul", "open", "clear", "saaf", "chalu"),
+    "BLOCKED": ("बंद", "ब्लॉक", "ब्लाक", "band", "bandh", "block", "blocked", "closed"),
+    "MACHINE_BROKEN": ("खराब", "टूट", "बिगड", "लीक", "kharab", "broke", "leak"),
+}
+_NEGATION = {"नहीं", "नही", "nahi", "nahin", "not"}
+_NUMBERS = {"०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9"}
+_NUMBER_WORDS = {"एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5", "छह": "6",
+                 "one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
+
+
+def _tokens(text: str) -> list[str]:
+    """Lower case, no nukta, ँ as ं, Devanagari digits and number words as digits."""
+    t = unicodedata.normalize("NFD", text or "").replace("\u093c", "")
+    t = unicodedata.normalize("NFC", t).replace("ँ", "ं").lower()
+    t = "".join(_NUMBERS.get(ch, ch) for ch in t)
+    # Punctuation and symbols to spaces by category: re's \w would split words at vowel signs.
+    t = "".join(" " if unicodedata.category(ch)[0] in "PSZ" else ch for ch in t)
+    return [_NUMBER_WORDS.get(w, w) for w in t.split()]
+
+
+def _find(tokens: list[str], names: dict[tuple, str]) -> set[str]:
+    """Ids whose alias occurs as whole tokens; a longer alias hides the shorter ones inside it."""
+    used = [False] * len(tokens)
+    found = set()
+    for alias in sorted(names, key=len, reverse=True):
+        n = len(alias)
+        for i in range(len(tokens) - n + 1):
+            if tuple(tokens[i:i + n]) == alias and not any(used[i:i + n]):
+                found.add(names[alias])
+                used[i:i + n] = [True] * n
+    return found
+
+
+def _names(items) -> dict[tuple, str]:
+    out = {}
+    for item_id, aliases in items:
+        for a in aliases:
+            if _tokens(a):
+                out[tuple(_tokens(a))] = item_id
+    return out
+
+
+_NEGATION_REACH = 2  # tokens: "नहीं खुली", "खुली नहीं है", "अभी तक नहीं खुली"
+
+
+def _status_positions(tokens: list[str]) -> dict[str, list[int]]:
+    out: dict[str, list[int]] = {}
+    for i, w in enumerate(tokens):
+        for s, stems in _STATUS_STEMS.items():
+            if (w in stems) if s == "BLOCKED" else w.startswith(stems):
+                out.setdefault(s, []).append(i)
+    return out
+
+
+def match_update(graph: Graph, transcript: str) -> Optional[dict]:
+    """One road (or one machine) and one kind of status; else None (UNCLEAR).
+
+    A negation within two tokens of a status word ("नहीं खुली") makes the note UNCLEAR;
+    one elsewhere ("कोई दिक्कत नहीं, नग्गर रोड खुल गई") does not. A note that reports a
+    breakdown and a road change together is UNCLEAR too: one note becomes one update, so
+    dropping either half silently would be wrong.
+    """
+    tokens = _tokens(transcript[:2000] if transcript else "")
+    if not tokens:
+        return None
+    positions = _status_positions(tokens)
+    status_at = [i for idx in positions.values() for i in idx]
+    for n, w in enumerate(tokens):
+        if w in _NEGATION and any(abs(n - i) <= _NEGATION_REACH for i in status_at):
+            return None
+    roads = _find(tokens, _names((eid, (graph.edges[eid].name, *graph.edges[eid].aliases))
+                                 for eid in graph.link_edge_ids))
+    machines = _find(tokens, _names((mid, m.aliases) for mid, m in graph.machines.items()))
+    said = set(positions)
+    road = next(iter(roads)) if len(roads) == 1 else None
+    machine = next(iter(machines)) if len(machines) == 1 else None
+    road_said = said & {"CLEARED", "BLOCKED"}
+    if "MACHINE_BROKEN" in said and road_said:
+        return None
+    if "MACHINE_BROKEN" in said and machine:
+        return _validate({"status": "MACHINE_BROKEN", "road_id": road, "machine_id": machine}, graph)
+    if road and len(road_said) == 1 and not machines - {machine}:
+        return _validate({"status": road_said.pop(), "road_id": road, "machine_id": machine}, graph)
     return None

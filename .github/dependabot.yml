@@ -1,0 +1,13 @@
+# Keeps the GitHub Actions above up to date. The Lambda functions have no
+# third-party pip dependencies yet, so pip is not listed. Weekly and grouped
+# so the team gets at most one Dependabot PR a week.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"

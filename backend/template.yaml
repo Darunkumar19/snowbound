@@ -7,14 +7,24 @@ Parameters:
     Type: String
     Default: "*"
     Description: Dashboard origin for CORS. Set to the Amplify URL after the first deploy.
+  Extractor:
+    Type: String
+    Default: rules
+    AllowedValues: [rules, bedrock]
+    Description: How a transcript becomes a road update. rules matches the graph's aliases in code; bedrock asks BedrockModelId.
   BedrockModelId:
     Type: String
     Default: apac.amazon.nova-lite-v1:0
     AllowedValues: [apac.amazon.nova-lite-v1:0]
     Description: >-
-      Bedrock inference profile for Nova Lite. Nova Lite has no in-Region endpoint in
-      ap-south-1, only this APAC profile. The IAM policy on ExtractFunction allows this
-      profile and nothing else, so changing the model means changing that policy too.
+      Bedrock inference profile for Nova Lite, used only when Extractor is bedrock.
+      Nova Lite has no in-Region endpoint in ap-south-1, only this APAC profile. The IAM
+      policy on ExtractFunction allows this profile and nothing else, so changing the
+      model means changing that policy too.
+  VoiceJobsPerDay:
+    Type: Number
+    Default: 200
+    Description: Stack-wide cap on Transcribe jobs per UTC day, so a public demo cannot run up a bill.
   VocabularyName:
     Type: String
     Default: ""
@@ -124,6 +134,7 @@ Resources:
         Variables:
           STATE_MACHINE_ARN: !Ref PlanApprovalStateMachine
           VOCABULARY_NAME: !Ref VocabularyName
+          VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3CrudPolicy: { BucketName: !Ref AudioBucket }
@@ -158,6 +169,7 @@ Resources:
       Timeout: 60
       Environment:
         Variables:
+          EXTRACTOR: !Ref Extractor
           BEDROCK_MODEL_ID: !Ref BedrockModelId
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
