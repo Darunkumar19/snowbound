@@ -571,12 +571,12 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
             return "SKIPPED"
         raise
     if action == "ESCALATE":
-        text = f"Plan {plan_id} was not approved in time. Escalated to the senior engineer."
+        text = "A clearing plan was not approved in time. Escalated to the senior engineer."
         put_note(session_id, "ESCALATED", text, planId=plan_id)
         topic = os.environ.get("ESCALATION_TOPIC_ARN")
         if topic:
             try:
-                sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=text)
+                sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=f"{text}\nPlan {plan_id}, session {session_id}.")
             except (ClientError, BotoCoreError):
                 # The NOTE is already written and the plan is ESCALATED; a failed mail must not
                 # make Step Functions retry a step that can no longer change anything.

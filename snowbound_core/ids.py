@@ -62,4 +62,8 @@ def plan_id_for_event(event_id: str) -> str:
 
 
 def manual_plan_id(now_ms: Optional[int] = None) -> str:
-    return f"p-m-{new_event_id(now_ms)}"
+    """Same shape as an event plan id, so PLAN# keys sort by time whatever the trigger.
+
+    The last character is "m" (manual). Older "p-m-..." ids still validate.
+    """
+    return f"p-{new_event_id(now_ms)[:-1]}m"
