@@ -154,6 +154,10 @@ def post_voice_update(sid: str, event: dict) -> dict:
             aws.refund_client_quota(client)
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
+        if exc.response["Error"]["Code"] == "SubscriptionRequiredException":
+            # The AWS account is not on a plan that can use Transcribe (see docs/DEPLOY.md).
+            log.warning("Transcribe needs a subscription on this account; voice notes are unavailable")
+            return respond(503, {"error": "Voice notes are unavailable on this account right now. Use the crew-report buttons instead."})
         raise
     aws.add_pending_job(sid, event_id)
     return respond(202, {"eventId": event_id, "status": "TRANSCRIBING"})

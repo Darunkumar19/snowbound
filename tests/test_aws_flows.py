@@ -373,3 +373,22 @@ def test_client_quota_slot_is_refunded(env, monkeypatch):
     assert aws.take_client_quota(c) and not aws.take_client_quota(c)
     aws.refund_client_quota(c)
     assert aws.take_client_quota(c)
+
+
+def test_voice_note_gives_503_when_transcribe_needs_a_subscription(env, monkeypatch):
+    s3 = boto3.client("s3", region_name="ap-south-1")
+    s3.create_bucket(Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    mod = _load_api()
+    s3.put_object(Bucket="snowbound-test-bucket", Key=mod.SAMPLES["cleared"], Body=b"x")
+
+    def refuse(*a, **k):
+        raise ClientError({"Error": {"Code": "SubscriptionRequiredException",
+                                     "Message": "The AWS Access Key Id needs a subscription for the service"}},
+                          "StartTranscriptionJob")
+
+    monkeypatch.setattr(aws, "start_transcription", refuse)
+    r = _voice_from(mod, "203.0.113.7")
+    assert r["statusCode"] == 503
+    assert "unavailable" in json.loads(r["body"])["error"]
+    # the refused job must not use up today's quota
+    assert _voice_from(mod, "203.0.113.7")["statusCode"] == 503
