@@ -4,7 +4,7 @@ How the backend was deployed on 19 Dec 2026, from a Windows laptop, to region `a
 
 ## What gets created
 
-One SAM stack: a DynamoDB table (with Streams and TTL), an S3 bucket for voice notes, an HTTP API with its Lambda functions, the Step Functions plan-approval workflow, an EventBridge rule for Transcribe job results, an SQS dead-letter queue and a Lambda layer holding `snowbound_core`. Costs are pay-per-use. Cost has not been priced here; the account has a zero-spend budget alert.
+One SAM stack: a DynamoDB table (with Streams and TTL), an S3 bucket for voice notes, an HTTP API with its Lambda functions (including `POST /crew-report`), the Step Functions plan-approval workflow, an SNS topic for escalations, an EventBridge rule for Transcribe job results, an SQS dead-letter queue and a Lambda layer holding `snowbound_core`. Costs are pay-per-use. Cost has not been priced here; the account has a zero-spend budget alert.
 
 ## Prerequisites
 
@@ -23,18 +23,28 @@ sam validate --lint
 sam build
 sam deploy --stack-name snowbound --region ap-south-1 \
   --capabilities CAPABILITY_IAM --resolve-s3 \
-  --no-confirm-changeset --no-fail-on-empty-changeset
+  --no-confirm-changeset --no-fail-on-empty-changeset \
+  --parameter-overrides \
+    AllowedOrigin=https://main.d24abmps0njdwd.amplifyapp.com \
+    EscalationEmail=you@example.com \
+    VoiceJobsPerDay=200 VoiceJobsPerIpPerDay=50 \
+    Extractor=rules
 ```
 
-The first deploy took about 3 minutes and succeeded without changes. All parameters keep their defaults:
+**Pass every parameter you care about on every `sam deploy`.** `sam deploy` resets any parameter you leave out to its template default. Leaving out `EscalationEmail` removes the SNS email subscription, leaving out `AllowedOrigin` reopens CORS to `*`, and leaving out `VoiceJobsPerIpPerDay` or `VoiceJobsPerDay` puts the caps back to their defaults. The very first deploy can omit `--parameter-overrides` (all defaults); the first deploy on 19 Dec took about 3 minutes. To see what the live stack currently uses before a redeploy: `aws cloudformation describe-stacks --stack-name snowbound --region ap-south-1 --query "Stacks[0].Parameters"` (a `NoEcho` value such as `IpHashSalt` shows as `****`, so keep your own copy).
 
 | Parameter | Default | Meaning |
 |---|---|---|
+| `AllowedOrigin` | `*` | CORS origin, no trailing slash. Set it to the Amplify URL once the frontend exists. |
+| `EscalationEmail` | empty | Email subscribed to the escalation SNS topic. AWS sends a confirmation mail first; alerts arrive only after its link is clicked. Empty means no subscription. |
 | `Extractor` | `rules` | Crew notes are matched in code against the graph's aliases. `bedrock` uses Nova Lite instead. |
 | `BedrockModelId` | `apac.amazon.nova-lite-v1:0` | Only used when `Extractor=bedrock`. The IAM policy allows this profile and nothing else. |
 | `VoiceJobsPerDay` | `200` | Stack-wide cap on Transcribe jobs per UTC day. |
-| `AllowedOrigin` | `*` | CORS origin. Set it to the Amplify URL after the frontend is deployed. |
+| `VoiceJobsPerIpPerDay` | `50` | Per-caller-IP cap per UTC day (the IP is stored only as a salted daily hash). A judging room often shares one IP, so keep it above the number of people testing. |
+| `IpHashSalt` | empty | Optional secret salt (`NoEcho`) for that hash. Empty uses the random ID inside the stack's ARN. Not echoed back by AWS, so keep your own copy and pass it each time. |
 | `VocabularyName` | empty | Optional Transcribe custom vocabulary. |
+
+The two caps and the salt exist only after PR 14 (per-IP limit) is merged; before that, leave `VoiceJobsPerIpPerDay` and `IpHashSalt` out or the deploy fails on an unknown parameter.
 
 ## Outputs
 
@@ -63,7 +73,9 @@ curl -H "x-session-id: $SID" $API/state                    # currentPlan.status 
 
 Result on 19 Dec: `GET /state` 200, `POST /plans` 201 (assignments for JCB-03, JCB-01 and others), the Step Functions execution for the plan was RUNNING, waiting for approve or reject. A later independent `GET /state` from another machine also returned 200, and a CORS preflight returned 204.
 
-**Not tested:** `POST /voice-update` (Transcribe was not yet activated on the account), the approve and reject endpoints, the 30-second demo timeout, and the Bedrock extractor. The plan flow is therefore verified only as far as a PENDING plan.
+That first smoke test went only as far as a PENDING plan. Approve, reject and the approval timeout have since been tested. Still not tested on the live stack: `POST /voice-update` (see the Free plan blocker below), `POST /crew-report`, the SNS escalation email, and the Bedrock extractor. `POST /crew-report` records a crew report from the dashboard on the same event path as a voice note and triggers a re-plan.
+
+**Free plan blocker for voice.** Amazon Transcribe is not usable while the account is on the AWS Free plan, so the voice buttons return an error until the plan is upgraded to a paid plan (the account owner's decision, since it ends the zero-cost guarantee; check the AWS Billing console for what the upgrade changes). Until then the dashboard's crew-report form is the working way to feed a field update into the plan.
 
 ## Frontend on Amplify Hosting (manual deploy, no Git connection)
 
@@ -84,29 +96,22 @@ aws amplify get-job --app-id <appId> --branch-name main --job-id <jobId> --regio
 
 ## Lock CORS to the dashboard
 
-`AllowedOrigin` defaults to `*`. After the Amplify URL exists, redeploy with it (no trailing slash):
-
-```bash
-cd backend
-sam deploy --stack-name snowbound --region ap-south-1 \
-  --capabilities CAPABILITY_IAM --resolve-s3 \
-  --no-confirm-changeset --no-fail-on-empty-changeset \
-  --parameter-overrides AllowedOrigin=https://main.d24abmps0njdwd.amplifyapp.com
-```
-
-Only the HTTP API and the bucket CORS rules changed. **Pass this override on every later `sam deploy`**, otherwise the parameter may fall back to `*`.
+`AllowedOrigin` defaults to `*`. After the Amplify URL exists, redeploy with it (no trailing slash) using the full command in Steps, which already passes `AllowedOrigin` together with `EscalationEmail` and the caps. Do not run a deploy with `AllowedOrigin` alone: every parameter you leave out resets to its default (see above). For the first CORS lock-down only the HTTP API and bucket CORS rules changed.
 
 Checks on 19 Dec: a CORS preflight from the Amplify origin returned 204 with `access-control-allow-origin` set to that origin; the same request from `https://example.com` returned 204 with no allow-origin header, so a browser blocks it. The page loaded the Kullu valley map (21 cut-off villages, 16 blocked roads) and called `GET /state` successfully with no console errors. "Plan now" was not clicked on the live page.
 
+## Sample voice clips
+
+The three sample clips are synthetic Hindi voices made with Amazon Polly (`scripts/make_polly_samples.sh`, voice Kajal, MP3) and uploaded to `s3://<BucketName>/samples/`; the dashboard labels them as synthetic. They are not crew recordings. The API looks for `samples/*.mp3`. Team recordings, once they exist, replace them under the same names (`scripts/upload_samples.sh`).
+
 ## Still to do
 
-1. Record the three Hindi clips in `samples/` and run `scripts/upload_samples.sh`; optionally `scripts/create_vocabulary.sh`.
-2. Once Transcribe is activated on the account, test `POST /voice-update`, and check one real Transcribe EventBridge payload (plan section 9, item 6).
-3. To use the Bedrock extractor, deploy with `Extractor=bedrock` and first confirm the Nova Lite destination Regions: `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"`.
-4. Test approve, reject and the 30-second demo timeout on the live stack.
+1. Upgrade the AWS plan so Transcribe works, then test `POST /voice-update` and check one real Transcribe EventBridge payload (plan section 9, item 6). Optionally run `scripts/create_vocabulary.sh`.
+2. Test `POST /crew-report` and the escalation email on the live stack (confirm the SNS subscription mail first).
+3. To use the Bedrock extractor, add `Extractor=bedrock` to the parameter list and first confirm the Nova Lite destination Regions: `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"`.
 
 ## Redeploying and tearing down
 
-Redeploy: pull `main`, run the build and deploy commands above again, **with the `AllowedOrigin` override**. SAM updates the stack in place.
+Redeploy: pull `main`, run the build and deploy commands above again, **with every parameter in `--parameter-overrides`** (at least `AllowedOrigin` and `EscalationEmail`). The Amplify site is a manual zip upload, so merging to `main` does not update it; redo the Amplify deployment steps for frontend changes. SAM updates the stack in place.
 
 Tear down (empty the bucket first, then delete the stack and the Amplify app): `aws s3 rm s3://<BucketName> --recursive`, `aws cloudformation delete-stack --stack-name snowbound --region ap-south-1`, `aws amplify delete-app --app-id <appId> --region ap-south-1`.
