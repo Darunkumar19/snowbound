@@ -16,10 +16,12 @@ from snowbound_core.views import public_plan, state_view
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 
+# Synthetic clips made with Amazon Polly (hi-IN, Kajal) by scripts/make_polly_samples.sh;
+# replace them with team recordings when those exist. The extension sets Transcribe's MediaFormat.
 SAMPLES = {
-    "cleared": "samples/naggar_cleared.webm",
-    "broken": "samples/jcb03_broken.webm",
-    "unclear": "samples/unclear.webm",
+    "cleared": "samples/naggar_cleared.mp3",
+    "broken": "samples/jcb03_broken.mp3",
+    "unclear": "samples/unclear.mp3",
 }
 
 
@@ -117,7 +119,7 @@ def post_voice_update(sid: str, event: dict) -> dict:
         if sample is None:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
-        key = aws.upload_key(sid, event_id, "webm")
+        key = aws.upload_key(sid, event_id, sample.rsplit(".", 1)[1])
         try:
             aws.copy_sample(sample, key)
         except aws.ClientError as exc:

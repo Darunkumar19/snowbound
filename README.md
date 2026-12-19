@@ -92,7 +92,7 @@ sam deploy --guided --region ap-south-1 --stack-name snowbound \
   --parameter-overrides AllowedOrigin=*
 # Optional: Extractor=bedrock BedrockModelId=apac.amazon.nova-lite-v1:0 to classify with Bedrock instead of the rule matcher
 cd ..
-scripts/upload_samples.sh snowbound   # after recording samples/*.webm
+scripts/upload_samples.sh snowbound   # after recording samples/*.mp3
 scripts/sync_frontend.sh snowbound    # writes frontend/config.js + frontend/graph.json
 ```
 
