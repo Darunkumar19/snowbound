@@ -252,3 +252,53 @@ def test_sample_button_says_clip_not_uploaded_instead_of_500(env):
     resp = mod.handler(event, None)
     assert resp["statusCode"] == 503
     assert "not uploaded" in json.loads(resp["body"])["error"]
+
+
+# ------------------------------------------------------------------ crew report button (P0 item 2)
+
+
+def _api_module():
+    spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _crew_report(mod, road):
+    event = {"routeKey": "POST /crew-report", "headers": {"x-session-id": SID}, "body": json.dumps({"roadId": road})}
+    return mod.handler(event, None)
+
+
+def test_crew_report_opens_assigned_road_through_the_event_path(env):
+    plan_id = ids.plan_id_for_event("1734400000000-c1c2c3")
+    _approving_plan(plan_id, "1734400000000-c1c2c3")
+    assert aws.plan_outcome(SID, plan_id, "APPLY") == "APPROVED"
+    machine = next(m for m in aws.get_state(SID)["machines"] if m["status"] == "ASSIGNED")
+    resp = _crew_report(_api_module(), machine["edgeId"])
+    assert resp["statusCode"] == 202, resp["body"]
+    body = json.loads(resp["body"])
+    assert body["machineId"] == machine["id"]
+    state = aws.get_state(SID)
+    assert machine["edgeId"] not in state["blockedEdges"]
+    assert next(m for m in state["machines"] if m["id"] == machine["id"])["status"] == "FREE"
+    # Same EVENT# item a voice note writes, so the stream starts a re-plan.
+    events = aws.latest_items(SID, "EVENT#")
+    assert events and events[0]["update"]["status"] == "CLEARED" and events[0]["update"]["source"] == "dashboard"
+    assert state.get("replanPendingSince")
+
+
+def test_crew_report_refuses_a_road_nobody_is_clearing(env):
+    mod = _api_module()
+    blocked = aws.get_state(SID)["blockedEdges"][0]
+    resp = _crew_report(mod, blocked)
+    assert resp["statusCode"] == 409
+    assert blocked in aws.get_state(SID)["blockedEdges"]
+    assert _crew_report(mod, "E_NOT_A_ROAD")["statusCode"] == 400
+
+
+def test_escalation_still_succeeds_when_the_alert_cannot_be_sent(env, monkeypatch):
+    plan_id = ids.plan_id_for_event("1734400000000-d1d2d3")
+    aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-d1d2d3")
+    monkeypatch.setenv("ESCALATION_TOPIC_ARN", "arn:aws:sns:ap-south-1:123456789012:missing")
+    assert aws.plan_outcome(SID, plan_id, "ESCALATE") == "ESCALATED"
+    assert any(n["kind"] == "ESCALATED" for n in aws.latest_items(SID, "NOTE#"))
