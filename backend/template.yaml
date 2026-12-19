@@ -25,10 +25,19 @@ Parameters:
     Type: Number
     Default: 200
     Description: Stack-wide cap on Transcribe jobs per UTC day, so a public demo cannot run up a bill.
+  EscalationEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. Email address subscribed to the escalation topic. AWS sends a confirmation
+      mail first; alerts arrive only after the link in it is clicked.
   VocabularyName:
     Type: String
     Default: ""
     Description: Optional Transcribe hi-IN custom vocabulary made by scripts/create_vocabulary.sh. Used only when READY.
+
+Conditions:
+  HasEscalationEmail: !Not [!Equals [!Ref EscalationEmail, ""]]
 
 Globals:
   Function:
@@ -84,6 +93,20 @@ Resources:
             Status: Enabled
             Prefix: transcripts/
             ExpirationInDays: 2
+
+  # A plan nobody approves in time is escalated: PlanOutcome publishes here (aws.plan_outcome).
+  EscalationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Snowbound escalations
+
+  EscalationEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEscalationEmail
+    Properties:
+      TopicArn: !Ref EscalationTopic
+      Protocol: email
+      Endpoint: !Ref EscalationEmail
 
   ReplanFailureQueue:
     Type: AWS::SQS::Queue
@@ -159,6 +182,7 @@ Resources:
         UploadUrl: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /upload-url } }
         VoiceUpdate: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /voice-update } }
         Decision: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: "/plans/{id}/decision" } }
+        CrewReport: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /crew-report } }
 
   # ------------------------------------------------------------ async pipeline
   ExtractFunction:
@@ -258,8 +282,12 @@ Resources:
     Properties:
       CodeUri: functions/outcome/
       Handler: app.handler
+      Environment:
+        Variables:
+          ESCALATION_TOPIC_ARN: !Ref EscalationTopic
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt EscalationTopic.TopicName }
 
   PlanApprovalStateMachine:
     Type: AWS::Serverless::StateMachine
@@ -282,3 +310,5 @@ Outputs:
     Value: !Ref PlanApprovalStateMachine
   ReplanFailureQueueUrl:
     Value: !Ref ReplanFailureQueue
+  EscalationTopicArn:
+    Value: !Ref EscalationTopic

@@ -32,12 +32,16 @@ function sessionId() {
   return sid;
 }
 const SID = sessionId();
+// Approval window: 15 minutes unless "Fast demo" is ticked (30 s, for recording the video).
+const fastDemo = () => $("demo-timeout").checked;
+$("demo-timeout").checked = localStorage.getItem("snowbound.fastDemo") === "1";
+$("demo-timeout").addEventListener("change", (e) => localStorage.setItem("snowbound.fastDemo", e.target.checked ? "1" : "0"));
 
 // Plan item 15: on HTTP 429 from API Gateway throttling show "Busy, retrying" and back off
 // 1 s, 2 s, 4 s. A 429 from our own API (voice-note limits) carries "error" and is shown at once.
 const flags = { busyRetry: false, error: null };
 async function api(method, path, body) {
-  const headers = { "x-session-id": SID, "x-demo-timeout": $("demo-timeout").checked ? "30" : "900" };
+  const headers = { "x-session-id": SID, "x-demo-timeout": fastDemo() ? "30" : "900" };
   if (body !== undefined) headers["content-type"] = "application/json";
   for (const wait of [1000, 2000, 4000, null]) {
     const res = FIXTURE
@@ -90,11 +94,10 @@ try {
 }
 
 map.createPane("roads").style.zIndex = 410;
-map.createPane("links").style.zIndex = 420;
-const edgeLayers = {};   // id -> { casing, line, dash }
+const edgeLayers = {};   // id -> { casing, line, dash, w }
 const nodeMarkers = {};  // id -> marker
-const machineLayer = L.layerGroup().addTo(map);
-const linkLayer = L.layerGroup().addTo(map);
+const calloutLayer = L.layerGroup().addTo(map);
+let callouts = [];       // [{ el, latlng }] machine callouts, placed by declutter()
 let lastCut = null;
 
 function nodeKind(n) {
@@ -104,13 +107,15 @@ function nodeKind(n) {
   return n.id.startsWith("N_J_") ? "junction" : "place";
 }
 
+// Grows with population but stays small, so a cluster of villages (Manali) stays readable.
+const villageSize = (n) => Math.round(Math.min(22, 10 + Math.sqrt(n.population) / 12));
+
 function villageIcon(n, cut, flip) {
-  const size = Math.round(11 + Math.sqrt(n.population) / 7);
+  const size = villageSize(n);
   const root = el("div", undefined, `mk mk-village ${cut ? "cut" : "ok"}${flip ? " flip" : ""}`);
   const shape = el("div", undefined, "mk-shape");
   shape.style.width = shape.style.height = `${size}px`;
   const label = el("div", undefined, "mk-label");
-  label.style.transform = `translate(${size / 2 + 5}px, -50%)`;
   label.append(document.createTextNode(n.name));
   // "cut off" is written out as well as drawn (ring), so it never relies on colour alone
   label.append(el("span", cut ? `${fmt(n.population)} cut off` : `${fmt(n.population)} people`, cut ? "pop cut" : "pop"));
@@ -123,25 +128,36 @@ function villageIcon(n, cut, flip) {
 function placeIcon(n) {
   const kind = nodeKind(n);
   const root = el("div", undefined, `mk mk-${kind === "place" ? "junction" : kind}`);
-  const shape = el("div", kind === "hosp" ? "+" : undefined, "mk-shape");
-  root.append(shape);
+  root.append(el("div", kind === "hosp" ? "+" : undefined, "mk-shape"));
   if (kind !== "junction") {
-    // Villages and hospitals label to the right, towns to the left, the depot below,
-    // and machine tags stack to the left, so the labels rarely collide.
-    const label = el("div", n.name, `mk-label${kind === "place" ? " minor" : ""}`);
-    if (kind === "hosp") label.style.transform = "translate(13px, -50%)";
-    if (kind === "depot") { label.classList.add("minor"); label.style.transform = "translate(-50%, 9px)"; }
-    if (kind === "place") label.style.transform = "translate(calc(-100% - 8px), -50%)";
+    const label = el("div", n.name, `mk-label${kind === "hosp" ? "" : " minor"}`);
     label.dataset.prio = LABEL_PRIO[kind];
     root.append(label);
   }
   return L.divIcon({ html: root, className: "", iconSize: [0, 0] });
 }
 
-const edgeMid = (e) => {
-  const a = graph.nodeById[e.u], b = graph.nodeById[e.v];
-  return [(a.lat + b.lat) / 2, (a.lon + b.lon) / 2];
-};
+// Screen radius of each marker's shape: labels start just outside it and never cover it.
+function shapeRadius(n) {
+  const k = nodeKind(n);
+  return k === "village" ? villageSize(n) / 2 : k === "hosp" ? 10 : k === "depot" ? 7 : 3;
+}
+
+function describeNode(n) {
+  const k = nodeKind(n);
+  if (k === "hosp") return `${n.name}, hospital`;
+  if (k === "depot") return `${n.name}, machine depot`;
+  if (k !== "village") return n.name;
+  const cut = lastCut && lastCut.has(n.id);
+  return `${n.name}, about ${fmt(n.population)} people, ${cut ? "cut off from every hospital" : "can reach a hospital"}`;
+}
+
+function setMarkerA11y(n) {
+  const e = nodeMarkers[n.id]?.getElement();
+  if (!e) return;
+  e.setAttribute("role", "button");
+  e.setAttribute("aria-label", describeNode(n));
+}
 
 async function loadGraph() {
   graph = FIXTURE ? await FIXTURE.graph() : await (await fetch("graph.json")).json();
@@ -158,38 +174,153 @@ async function loadGraph() {
   for (const e of graph.edges) {
     const a = graph.nodeById[e.u], b = graph.nodeById[e.v];
     const ll = shapes[e.id] || [[a.lat, a.lon], [b.lat, b.lon]];
-    const w = e.isSpine ? 6 : 4;
+    const w = e.isSpine ? 5 : 3.5;
     const casing = L.polyline(ll, { pane: "roads", weight: w + 4, opacity: 0.95, className: "rd-casing", interactive: false }).addTo(map);
-    const line = L.polyline(ll, { pane: "roads", weight: w, className: "rd-line", lineCap: "round" }).addTo(map);
-    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 3), className: "rd-dash", dashArray: "7 7", interactive: false });
-    line.bindTooltip(`${e.name} - ${e.lengthKm} km`, { sticky: true });
-    edgeLayers[e.id] = { casing, line, dash, w };
+    // A wide invisible line on top makes thin roads easy to hover and click.
+    const line = L.polyline(ll, { pane: "roads", weight: w, className: "rd-line", lineCap: "round", interactive: false }).addTo(map);
+    const dash = L.polyline(ll, { pane: "roads", weight: Math.max(2, w - 1.5), className: "rd-dash", dashArray: "6 8", interactive: false });
+    const hit = L.polyline(ll, { pane: "roads", weight: 16, opacity: 0, className: "rd-hit" }).addTo(map);
+    hit.bindTooltip(() => roadTooltip(e), { sticky: true });
+    hit.on("click", (ev) => hit.closeTooltip() && L.popup({ maxWidth: 280, className: "sb-popup" }).setLatLng(ev.latlng).setContent(roadPopup(e)).openOn(map));
+    hit.on("mouseover", () => highlightRoad(e.id, true));
+    hit.on("mouseout", () => highlightRoad(e.id, false));
+    edgeLayers[e.id] = { casing, line, dash, hit, w };
   }
   for (const n of graph.nodes) {
-    const icon = nodeKind(n) === "village" ? villageIcon(n, false) : placeIcon(n);
-    nodeMarkers[n.id] = L.marker([n.lat, n.lon], { icon, keyboard: false, title: n.name, zIndexOffset: n.isHospital ? 200 : 0 }).addTo(map);
+    const kind = nodeKind(n);
+    const icon = kind === "village" ? villageIcon(n, false) : placeIcon(n);
+    const m = L.marker([n.lat, n.lon], {
+      icon, keyboard: kind !== "junction", title: n.name, riseOnHover: true,
+      zIndexOffset: n.isHospital ? 200 : 0, interactive: kind !== "junction",
+    }).addTo(map);
+    if (kind !== "junction") m.on("click", () => m.unbindPopup().bindPopup(nodePopup(n), { className: "sb-popup", maxWidth: 280, offset: [0, -6] }).openPopup());
+    nodeMarkers[n.id] = m;
+    setMarkerA11y(n);
   }
   fitValley();
   $("map-loading").hidden = true;
 }
 
-// Priority culling: every label (cut-off ones too) is placed in priority order and dropped if
-// it would overlap one already placed or a machine tag. A dropped marker keeps its dot
-// (red stays red) and its name as a hover title. Zoomed out, labels lose the population line.
+// ------------------------------------------------------------------ map popups
+function assignmentFor(edgeId) {
+  const p = current?.currentPlan;
+  if (!p || replaying || ["REJECTED", "SUPERSEDED", "ESCALATED"].includes(p.status)) return null;
+  return (p.assignments || []).find((a) => a.edgeId === edgeId) || null;
+}
+const machineOn = (edgeId) => (current?.machines || []).find((m) => m.status === "ASSIGNED" && m.edgeId === edgeId);
+const isBlocked = (edgeId) => (replaying ? shownBlocked : new Set(current?.blockedEdges || [])).has(edgeId);
+
+function roadTooltip(e) {
+  const m = !replaying && machineOn(e.id);
+  const status = isBlocked(e.id) ? (m ? `blocked, ${m.id} clearing` : "blocked") : "open";
+  return `${e.name} · ${e.lengthKm} km · ${status}`;
+}
+
+function popupShell(title, sub) {
+  const box = el("div", undefined, "pop");
+  box.append(el("p", title, "pop-title"));
+  if (sub) box.append(el("p", sub, "pop-sub"));
+  return box;
+}
+const popRow = (k, v, cls) => { const r = el("div", undefined, "pop-row"); r.append(el("span", k, "k"), el("span", v, `v ${cls || ""}`)); return r; };
+
+function roadPopup(e) {
+  const box = popupShell(e.name, `${e.lengthKm} km${e.isSpine ? ", main valley road" : ""}`);
+  const blocked = isBlocked(e.id);
+  box.append(popRow("Status", blocked ? "Blocked (simulated storm)" : "Open", blocked ? "bad" : "good"));
+  const m = !replaying && machineOn(e.id);
+  const a = assignmentFor(e.id);
+  if (m) box.append(popRow("Machine", `${m.id}, clearing now`, "num"));
+  else if (a) box.append(popRow("Machine", `${a.machineId}, in the plan`, "num"));
+  if (a) {
+    box.append(popRow("Clear by", `${fmtMin(a.etaClearedMin)} (plan estimate)`, "num"));
+    box.append(popRow("Reconnects", reconnectText(a), "num"));
+  }
+  if (blocked && m) box.append(crewButton(e.id, "btn btn-go btn-sm btn-wide"));
+  return box;
+}
+
+function nodePopup(n) {
+  const k = nodeKind(n);
+  if (k !== "village") return popupShell(n.name, k === "hosp" ? "Hospital" : k === "depot" ? "Machine depot" : "Town or junction");
+  const cut = lastCut && lastCut.has(n.id);
+  const box = popupShell(n.name, `About ${fmt(n.population)} people (Census 2011, approximate)`);
+  box.append(popRow("Status", cut ? "Cut off from every hospital" : "Can reach a hospital", cut ? "bad" : "good"));
+  if (cut && !replaying) {
+    const a = (current?.currentPlan?.assignments || []).find((x) => (x.reconnects || []).includes(n.id));
+    const p = current?.currentPlan;
+    if (a && p && !["REJECTED", "SUPERSEDED", "ESCALATED"].includes(p.status)) {
+      const road = graph.edgeById[a.edgeId]?.name || a.edgeId;
+      box.append(popRow("Plan", `${a.machineId} clears ${road}, by about ${fmtMin(a.etaClearedMin)} (estimate)`));
+    } else {
+      box.append(popRow("Plan", "Not reconnected by the current plan yet"));
+    }
+  }
+  return box;
+}
+
+function reconnectText(a) {
+  const now = reconnectsNow(a), behind = a.marginalPopulation || 0;
+  if (behind > now) return `${fmt(now)} now, opens the way to ${fmt(behind)}`;
+  return `${fmt(now)} people`;
+}
+
+function highlightRoad(id, on) {
+  const L_ = edgeLayers[id];
+  if (!L_) return;
+  for (const layer of [L_.casing, L_.line]) layer.getElement()?.classList.toggle("hl", on);
+}
+
+// ------------------------------------------------------------------ label placement
+// Every label and machine callout is placed in priority order at the first side (right,
+// left, above, below) where it covers no marker and no label already placed. Callouts are
+// always placed; a label with no free side is hidden (its dot stays, and so does its hover
+// title). Zoomed out, labels lose the population line.
 const LABEL_PRIO = { cutVillage: 4, hosp: 3, village: 2, depot: 1, place: 0 };
 const ZOOMED_OUT_BELOW = 11;
+const GAP = 5;
+const SIDE = {
+  right: (w, h, r) => [r + GAP, -h / 2],
+  left: (w, h, r) => [-w - r - GAP, -h / 2],
+  above: (w, h, r) => [-w / 2, -h - r - 2],
+  below: (w, h, r) => [-w / 2, r + 2],
+};
+const SIDE_ORDER = {
+  callout: ["left", "right", "above", "below"],
+  place: ["left", "right", "above", "below"],
+  depot: ["below", "left", "right", "above"],
+  other: ["right", "left", "above", "below"],
+};
 function declutter() {
+  if (!graph) return;
   map.getContainer().classList.toggle("map-zoomed-out", map.getZoom() < ZOOMED_OUT_BELOW);
+  const taken = [];
+  const hit = (a) => taken.some((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b);
+  const items = [];
+  for (const n of graph.nodes) {
+    const k = nodeKind(n);
+    const pt = map.latLngToContainerPoint([n.lat, n.lon]);
+    const r = shapeRadius(n);
+    if (k !== "junction") taken.push({ l: pt.x - r - 1, r: pt.x + r + 1, t: pt.y - r - 1, b: pt.y + r + 1 });
+    const e = nodeMarkers[n.id]?.getElement()?.querySelector(".mk-label");
+    if (e) items.push({ e, pt, r, prio: Number(e.dataset.prio || 0), order: SIDE_ORDER[k] || SIDE_ORDER.other });
+  }
+  for (const c of callouts) items.push({ e: c.el, pt: map.latLngToContainerPoint(c.latlng), r: 9, prio: 100, order: SIDE_ORDER.callout, always: true });
+  items.sort((a, b) => b.prio - a.prio);
   const pad = 2;
-  const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad }; };
-  const taken = [...document.querySelectorAll(".mk-machine")].map(box);
-  const labels = [...document.querySelectorAll(".mk-label")];
-  labels.forEach((e) => e.classList.remove("culled"));
-  const items = labels.map((e) => ({ e, p: Number(e.dataset.prio || 0), r: box(e) })).sort((a, b) => b.p - a.p);
-  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  for (const l of items) {
-    if (taken.some((r) => hit(r, l.r))) l.e.classList.add("culled");
-    else taken.push(l.r);
+  for (const it of items) {
+    it.e.classList.remove("culled");
+    const w = it.e.offsetWidth, h = it.e.offsetHeight;
+    const at = (side) => {
+      const [dx, dy] = SIDE[side](w, h, it.r);
+      return { side, dx, dy, box: { l: it.pt.x + dx - pad, r: it.pt.x + dx + w + pad, t: it.pt.y + dy - pad, b: it.pt.y + dy + h + pad } };
+    };
+    let spot = it.order.map(at).find((c) => !hit(c.box));
+    if (!spot && it.always) spot = at(it.order[0]);
+    if (!spot) { it.e.classList.add("culled"); continue; }
+    it.e.style.transform = `translate(${Math.round(spot.dx)}px, ${Math.round(spot.dy)}px)`;
+    it.e.dataset.side = spot.side;
+    taken.push(spot.box);
   }
 }
 map.on("zoomend moveend", () => requestAnimationFrame(declutter));
@@ -202,57 +333,65 @@ function fitValley() {
   const { x: w, y: h } = map.getSize();
   if (w < 50 || h < 50) return; // hidden or collapsed; the resize handler fits again later
   const narrow = window.innerWidth <= 760;
-  const side = Math.min(narrow ? 24 : 60, w * 0.1);
-  const top = Math.min(narrow ? 48 : 60, h * 0.15);
-  const bottom = Math.min(150, h * 0.3);
+  const side = Math.min(narrow ? 24 : 90, w * 0.12);
+  const top = Math.min(narrow ? 48 : 56, h * 0.12);
+  const bottom = Math.min(narrow ? 40 : 96, h * 0.2);
   map.setMaxBounds(bounds.pad(1.5));
   map.fitBounds(bounds, { paddingTopLeft: [side, top], paddingBottomRight: [side, bottom], maxZoom: 13 });
 }
 for (const ev of ["mousedown", "touchstart", "wheel", "keydown"]) map.getContainer().addEventListener(ev, () => { userMoved = true; }, { passive: true });
 
-const machineMarkers = {};
-function paint(blocked, cutOff, assignedEdges, machines, { animate = false } = {}) {
+// Machines: one callout per place. A machine clearing a road sits on that road (the
+// assignment, not a tracked position); a free or broken one sits at its node.
+let shownBlocked = new Set();
+function paint(blocked, cutOff, assignedEdges, machines) {
   const b = new Set(blocked), a = new Set(assignedEdges), c = new Set(cutOff);
+  shownBlocked = b;
   for (const [id, L_] of Object.entries(edgeLayers)) {
-    const isBlocked = b.has(id) || a.has(id);
-    L_.line.setStyle({ weight: isBlocked ? L_.w + 2 : L_.w });
-    L_.line.getElement()?.classList.toggle("blocked", isBlocked);
+    const isBlk = b.has(id) || a.has(id);
+    L_.line.setStyle({ weight: isBlk ? L_.w + 1.5 : L_.w });
+    L_.line.getElement()?.classList.toggle("blocked", isBlk);
+    L_.casing.setStyle({ weight: (isBlk ? L_.w + 1.5 : L_.w) + 4 });
     if (a.has(id)) L_.dash.addTo(map); else L_.dash.remove();
   }
   for (const n of graph.nodes) {
     if (nodeKind(n) !== "village") continue;
     const wasCut = lastCut ? lastCut.has(n.id) : c.has(n.id);
-    const flip = wasCut && !c.has(n.id);
+    const flip = wasCut && !c.has(n.id) && !reducedMotion.matches;
     nodeMarkers[n.id].setIcon(villageIcon(n, c.has(n.id), flip));
     nodeMarkers[n.id].setZIndexOffset(c.has(n.id) ? 300 : 100);
   }
   lastCut = c;
+  for (const n of graph.nodes) if (nodeKind(n) === "village") setMarkerA11y(n);
 
-  // Machines: an ID tag left of the node; several at one node line up leftwards.
-  linkLayer.clearLayers();
-  const perNode = {};
-  const seen = new Set();
+  const groups = new Map(); // key -> { latlng, rows: [{ mid, status, title }] }
   for (const [mid, info] of Object.entries(machines)) {
-    const n = graph.nodeById[info.atNode];
-    if (!n) continue;
-    seen.add(mid);
-    const slot = (perNode[n.id] = (perNode[n.id] || 0) + 1) - 1;
-    const tag = el("span", mid, `mk-machine ${info.status || (info.edgeId ? "ASSIGNED" : "FREE")}`);
-    const icon = L.divIcon({ html: tag, className: "machine-icon", iconSize: [0, 0], iconAnchor: [52 + slot * 74, 0] });
-    const pos = [n.lat, n.lon];
-    if (machineMarkers[mid]) {
-      machineMarkers[mid].setIcon(icon);
-      machineMarkers[mid].setLatLng(pos);
-    } else {
-      machineMarkers[mid] = L.marker(pos, { icon, zIndexOffset: 500, keyboard: false }).addTo(machineLayer);
-    }
     const e = info.edgeId && graph.edgeById[info.edgeId];
-    machineMarkers[mid].unbindTooltip().bindTooltip(e ? `${mid} assigned to ${e.name}` : mid);
-    // Leader line to the assigned road. Not animated: live ETAs are estimates, not tracking.
-    if (e && !animate) L.polyline([pos, edgeMid(e)], { pane: "links", className: "rd-link", weight: 1.5, dashArray: "2 5", interactive: false }).addTo(linkLayer);
+    const n = graph.nodeById[info.atNode];
+    if (!e && !n) continue;
+    const status = info.status || (info.edgeId ? "ASSIGNED" : "FREE");
+    const key = e ? `E:${e.id}` : `N:${n.id}`;
+    if (!groups.has(key)) {
+      const latlng = e ? edgeLayers[e.id].line.getCenter() : L.latLng(n.lat, n.lon);
+      groups.set(key, { latlng, rows: [] });
+    }
+    const title = e ? `${mid} assigned to ${e.name}` : status === "BROKEN" ? `${mid} broken down at ${n.name}` : `${mid} free at ${n.name}`;
+    groups.get(key).rows.push({ mid, status, title });
   }
-  for (const mid of Object.keys(machineMarkers)) {
-    if (!seen.has(mid)) { machineLayer.removeLayer(machineMarkers[mid]); delete machineMarkers[mid]; }
+  calloutLayer.clearLayers();
+  callouts = [];
+  for (const g of groups.values()) {
+    const box = el("div", undefined, "mk-callout");
+    for (const r of g.rows.sort((x, y) => x.mid.localeCompare(y.mid))) {
+      const row = el("span", r.mid, `mk-machine ${r.status}`);
+      row.title = r.title;
+      box.append(row);
+    }
+    box.setAttribute("aria-label", g.rows.map((r) => r.title).join("; "));
+    const root = el("div", undefined, "mk");
+    root.append(box);
+    L.marker(g.latlng, { icon: L.divIcon({ html: root, className: "", iconSize: [0, 0] }), zIndexOffset: 600, keyboard: false, interactive: false }).addTo(calloutLayer);
+    callouts.push({ el: box, latlng: g.latlng });
   }
   requestAnimationFrame(declutter);
 }
@@ -343,8 +482,18 @@ function renderBanners() {
   }
 }
 
+// People a road reconnects on its own, now: the villages in its "reconnects" list.
+// marginalPopulation is everyone behind the road, some of whom need further roads cleared
+// too, so it is shown only as "opens the way to".
+const reconnectsNow = (a) => popOf(a.reconnects || []);
+
+// People back in reach of a hospital once every road in the plan is open: cut off now minus
+// cut off afterwards. Summing marginalPopulation would count the same people several times.
 function planPeople(p) {
-  return (p?.assignments || []).reduce((t, a) => t + (a.marginalPopulation || 0), 0);
+  if (!current || !p?.assignments?.length) return 0;
+  const blocked = current.blockedEdges || [];
+  const planned = new Set(p.assignments.map((a) => a.edgeId));
+  return popOf(cutOffFromState(blocked)) - popOf(cutOffFromState(blocked.filter((e) => !planned.has(e))));
 }
 
 function renderHeadlinePlan(p) {
@@ -362,13 +511,37 @@ function renderHeadlinePlan(p) {
 const STAMP_TEXT = {
   PENDING: "Awaiting approval", APPROVING: "Approving", REJECTING: "Rejecting", APPROVED: "Approved",
   REJECTED: "Rejected", SUPERSEDED: "Superseded", ESCALATED: "Timed out", NOTHING_TO_DO: "Nothing to do",
+  ALL_BUSY: "All machines busy",
 };
 const STATUS_NOTE = {
   SUPERSEDED: "A newer plan replaced this one.",
   ESCALATED: "Nobody decided in time. Escalated to the senior engineer.",
   REJECTED: "Rejected. Machines keep their current work.",
   NOTHING_TO_DO: "No blocked road reconnects a village right now.",
+  ALL_BUSY: "All machines are assigned; waiting for crew reports.",
+  ALL_OPEN: "All roads are open.",
 };
+
+// The server says NOTHING_TO_DO whenever Engine A assigns nothing. Say why, from the state:
+// usually every working machine is already on a road, which is not the same as "done".
+function planShownStatus(p) {
+  if (p?.status !== "NOTHING_TO_DO" || !current) return p?.status;
+  if (!(current.blockedEdges || []).length) return "ALL_OPEN";
+  if (!(current.machines || []).some((m) => m.status === "FREE")) return "ALL_BUSY";
+  return "NOTHING_TO_DO";
+}
+
+function crewButton(edgeId, cls) {
+  const b = el("button", "Crew reports cleared", cls || "btn btn-quiet btn-sm crew-clear");
+  b.type = "button";
+  b.dataset.edge = edgeId;
+  b.title = "The crew says this road is open again. Saved like a voice note, then Snowbound re-plans.";
+  b.onclick = (ev) => { ev.stopPropagation(); map.closePopup(); crewReport(edgeId, b); };
+  return b;
+}
+function crewReport(edgeId, button) {
+  return act(() => api("POST", "/crew-report", { roadId: edgeId }), button, "Reporting...");
+}
 
 function renderPlan(p) {
   const box = $("plan");
@@ -378,18 +551,19 @@ function renderPlan(p) {
   if (!btn.classList.contains("is-busy")) btn.textContent = p ? "Re-plan now" : "Plan now";
   btn.disabled = !!current?.replanPending && !current?.replanStale;
 
+  const shown = planShownStatus(p);
   const stamp = $("plan-stamp");
   stamp.hidden = !p;
-  if (p) { stamp.textContent = STAMP_TEXT[p.status] || p.status; stamp.className = `stamp ${p.status}`; }
+  if (p) { stamp.textContent = STAMP_TEXT[shown] || p.status; stamp.className = `stamp ${shown}`; }
 
   const meta = $("plan-meta");
   meta.replaceChildren();
   if (!p) {
     meta.append(document.createTextNode("No plan yet. Plan now picks which blocked road each machine clears first."));
   } else {
-    const why = p.trigger === "EVENT" ? "after a crew voice note" : p.trigger === "TIMER" ? "on the timer" : "on request";
+    const why = p.trigger === "EVENT" ? "after a crew report" : p.trigger === "TIMER" ? "on the timer" : "on request";
     meta.append(document.createTextNode(`Planned ${p.plannedAt ? clock(p.plannedAt) : ""} ${why}. `));
-    if (STATUS_NOTE[p.status]) meta.append(document.createTextNode(STATUS_NOTE[p.status]));
+    if (STATUS_NOTE[shown]) meta.append(document.createTextNode(STATUS_NOTE[shown]));
   }
 
   const open = p && p.status === "PENDING";
@@ -403,7 +577,7 @@ function renderPlan(p) {
   const cg = el("colgroup");
   ["c-mid", "c-road", "c-time", "c-time", "c-people"].forEach((c) => cg.append(el("col", undefined, c)));
   const hr = el("tr");
-  [["Machine"], ["Road and reconnects"], ["Start", "num"], ["Clear by", "num"], ["People", "num"]].forEach(([h, c]) => hr.append(el("th", h, c)));
+  [["Machine"], ["Road and reconnects"], ["Start", "num"], ["Clear by", "num"], ["People", "num", "Reconnected by this road alone, now"]].forEach(([h, c, t]) => { const th = el("th", h, c); if (t) th.title = t; hr.append(th); });
   t.append(cg, el("thead"), el("tbody"));
   t.tHead.append(hr);
   for (const a of p.assignments) {
@@ -413,14 +587,23 @@ function renderPlan(p) {
     const rt = el("td");
     rt.append(el("span", road, "road"));
     const vill = (a.reconnects || []).map((v) => graph.nodeById[v]?.name || v).join(", ");
-    rt.append(el("span", vill ? `Reconnects ${vill}` : "Opens the way to a cut-off village", "vill"));
+    const behind = (a.marginalPopulation || 0) - reconnectsNow(a);
+    rt.append(el("span", vill ? `Reconnects ${vill}` : "Reconnects no village on its own", "vill"));
+    if (behind > 0) rt.append(el("span", `Opens the way to ${fmt(a.marginalPopulation)} people behind it`, "vill"));
+    if (p.status === "APPROVED" && !replaying) {
+      const m = machineOn(a.edgeId);
+      if (m && m.id === a.machineId) rt.append(crewButton(a.edgeId));
+      else if (!(current?.blockedEdges || []).includes(a.edgeId)) rt.append(el("span", "Cleared, crew reported", "done-tag"));
+    }
     tr.append(rt);
+    tr.addEventListener("mouseenter", () => highlightRoad(a.edgeId, true));
+    tr.addEventListener("mouseleave", () => highlightRoad(a.edgeId, false));
     for (const m of [a.etaStartMin, a.etaClearedMin]) {
       const td = el("td", undefined, "num");
       td.append(document.createTextNode(fmtMin(m)), el("br"), el("span", "est.", "est"));
       tr.append(td);
     }
-    tr.append(el("td", fmt(a.marginalPopulation), "num"));
+    tr.append(el("td", fmt(reconnectsNow(a)), "num"));
     t.tBodies[0].append(tr);
   }
   box.append(t);
@@ -429,8 +612,8 @@ function renderPlan(p) {
     const tot = el("div", undefined, "totals");
     const cell = (v, k) => { const d = el("div"); d.append(el("div", v, "v"), el("div", k, "k")); return d; };
     tot.append(
-      cell(fmt(p.metrics.personHoursCutOff), "person-hours cut off (est.)"),
-      cell(fmtH(p.metrics.hoursToAccessRestored), "until all access restored (est.)"),
+      cell(fmt(p.metrics.personHoursCutOff), "person-hours cut off in this storm (plan estimate)"),
+      cell(fmtH(p.metrics.hoursToAccessRestored), "until all access restored (plan estimate)"),
     );
     box.append(tot);
   }
@@ -445,7 +628,7 @@ function tickCountdown() {
     cd.classList.remove("late");
     return;
   }
-  const total = (current.approvalTimeoutSeconds || ($("demo-timeout").checked ? 30 : 900)) * 1000;
+  const total = (current.approvalTimeoutSeconds || (fastDemo() ? 30 : 900)) * 1000;
   const left = Math.max(0, Date.parse(p.approvalDeadline) - Date.now());
   const frac = Math.min(1, left / total);
   $("cd-fill").style.width = `${(frac * 100).toFixed(1)}%`;
@@ -456,7 +639,7 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
-const NOTE_LABEL = { UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR" };
+const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR" };
 const NEEDS_CALL = new Set(["UNCLEAR", "FAILED", "ESCALATED", "ERROR"]);
 function renderNotes(notes, events) {
   const ul = $("notes");
@@ -464,8 +647,12 @@ function renderNotes(notes, events) {
   const roadName = (id) => graph.edgeById[id]?.name || id;
   const items = [
     ...(events || []).map((e) => ({
-      t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
-      text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", "),
+      // "dashboard": the dispatcher pressed "Crew reports cleared". Say so, so it never reads as a voice note.
+      ...(e.source === "dashboard"
+        ? { t: Date.parse(e.ts), kind: "REPORT", tx: undefined,
+            text: `Entered by the dispatcher: crew reported ${roadName(e.roadId)} cleared${e.machineId ? ` (${e.machineId})` : ""}. No voice note.` }
+        : { t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
+            text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", ") }),
     })),
     ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
@@ -494,6 +681,12 @@ function renderMachines(machines) {
     const at = graph.nodeById[m.atNode]?.name || m.atNode;
     const where = m.status === "ASSIGNED" && m.edgeId ? `Clearing ${graph.edgeById[m.edgeId]?.name || m.edgeId}` : m.status === "BROKEN" ? `broken down at ${at}` : `at ${at}`;
     li.append(el("span", where, "where"));
+    if (m.status === "ASSIGNED" && m.edgeId && !replaying) li.append(crewButton(m.edgeId, "btn btn-quiet btn-sm crew-clear"));
+    else li.append(el("span"));
+    if (m.edgeId) {
+      li.addEventListener("mouseenter", () => highlightRoad(m.edgeId, true));
+      li.addEventListener("mouseleave", () => highlightRoad(m.edgeId, false));
+    }
     ul.append(li);
   }
 }
@@ -794,7 +987,7 @@ function showFrame() {
   const fs = frames();
   replayRun.frame = Math.min(replayRun.frame, fs.length - 1);
   const f = fs[replayRun.frame];
-  paint(f.blocked, f.cutOff, f.assignedEdges, f.machines, { animate: true });
+  paint(f.blocked, f.cutOff, f.assignedEdges, f.machines);
   setHeadline(popOf(f.cutOff), f.cutOff.length, f.blocked.length);
   $("hl-ph").textContent = fmt(replayRun.ph[replayEngine][replayRun.frame]);
   const at = replayRun.restoredAt[replayEngine];

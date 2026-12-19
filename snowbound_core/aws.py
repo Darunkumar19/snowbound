@@ -12,6 +12,7 @@ Every item carries expiresAt (TTL, 24 h).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from decimal import Decimal
@@ -22,12 +23,14 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from boto3.dynamodb.types import TypeSerializer
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from . import ids
 from .extraction import build_prompt, match_update, parse_extraction
 from .graph import load_default_graph
 from .state import clamp_timeout, initial_state, plan_for_state
+
+log = logging.getLogger(__name__)
 
 TTL_SECONDS = 24 * 3600
 OPEN_PLAN_STATUSES = ("PENDING", "APPROVING", "REJECTING")
@@ -572,7 +575,12 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
         put_note(session_id, "ESCALATED", text, planId=plan_id)
         topic = os.environ.get("ESCALATION_TOPIC_ARN")
         if topic:
-            sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=text)
+            try:
+                sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=text)
+            except (ClientError, BotoCoreError):
+                # The NOTE is already written and the plan is ESCALATED; a failed mail must not
+                # make Step Functions retry a step that can no longer change anything.
+                log.exception("escalation alert for %s not sent", plan_id)
     return target
 
 

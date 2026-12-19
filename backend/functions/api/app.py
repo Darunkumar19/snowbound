@@ -10,7 +10,7 @@ from snowbound_core import aws, ids
 from snowbound_core.benchmark import load_published_results
 from snowbound_core.graph import load_default_graph
 from snowbound_core.simulator import simulate
-from snowbound_core.state import demo_storm, pending_voice_jobs
+from snowbound_core.state import apply_crew_update, demo_storm, pending_voice_jobs
 from snowbound_core.views import public_plan, state_view
 
 log = logging.getLogger()
@@ -122,7 +122,8 @@ def post_voice_update(sid: str, event: dict) -> dict:
             aws.copy_sample(sample, key)
         except aws.ClientError as exc:
             if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
-                return respond(503, {"error": f"sample clip not uploaded yet ({sample}); run scripts/upload_samples.sh"})
+                log.warning("sample clip %s not uploaded; run scripts/upload_samples.sh", sample)
+                return respond(503, {"error": "This sample clip is not uploaded yet. Record or upload a voice note instead."})
             raise
     else:
         event_id = body.get("eventId")
@@ -151,6 +152,33 @@ def post_voice_update(sid: str, event: dict) -> dict:
     return respond(202, {"eventId": event_id, "status": "TRANSCRIBING"})
 
 
+def post_crew_report(sid: str, event: dict) -> dict:
+    """A crew reports an assigned road cleared, from the dashboard instead of a voice note.
+
+    Goes through the same EVENT# write as a voice note, so the DynamoDB stream starts a
+    re-plan exactly as it does after Transcribe. Only a road with a machine ASSIGNED to it
+    can be reported, so this cannot open a road nobody was sent to.
+    """
+    body = _body(event)
+    road = body.get("roadId")
+    if not isinstance(road, str) or road not in load_default_graph().edges:
+        return respond(400, {"error": "unknown roadId"})
+    graph = load_default_graph()
+    event_id = ids.new_event_id()
+    state = aws.get_or_create_state(sid)
+    for _attempt in range(3):  # optimistic lock on STATE.updatedAt, as in the extract Lambda
+        machine = next((m for m in state.get("machines", []) if m["status"] == "ASSIGNED" and m.get("edgeId") == road), None)
+        if machine is None or road not in state.get("blockedEdges", []):
+            return respond(409, {"error": "no machine is clearing this road right now"})
+        update = {"status": "CLEARED", "road_id": road, "machine_id": machine["id"], "source": "dashboard"}
+        new_state, _note = apply_crew_update(graph, state, update)
+        result = aws.record_crew_event(sid, event_id, state, new_state, update)
+        if result in ("OK", "DUPLICATE"):
+            return respond(202, {"eventId": event_id, "roadId": road, "machineId": machine["id"]})
+        state = aws.get_or_create_state(sid)
+    return respond(409, {"error": "the road state kept changing; please try again"})
+
+
 def post_decision(sid: str, event: dict) -> dict:
     plan_id = (event.get("pathParameters") or {}).get("id")
     if not ids.valid_plan_id(plan_id):
@@ -168,6 +196,7 @@ ROUTES = {
     "POST /upload-url": post_upload_url,
     "POST /voice-update": post_voice_update,
     "POST /plans/{id}/decision": post_decision,
+    "POST /crew-report": post_crew_report,
 }
 
 

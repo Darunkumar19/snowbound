@@ -52,6 +52,9 @@ def public_event(event: dict) -> dict:
         "status": update.get("status"),
         "transcriptHi": update.get("transcript"),
         "ts": iso(event.get("createdAt")),
+        # Extra field (contracts/state.example.json is unchanged): "dashboard" when the
+        # dispatcher pressed "Crew reports cleared", "voice" for a transcribed voice note.
+        "source": update.get("source", "voice"),
     }
 
 
