@@ -25,6 +25,14 @@ Parameters:
     Type: Number
     Default: 200
     Description: Stack-wide cap on Transcribe jobs per UTC day, so a public demo cannot run up a bill.
+  IpHashSalt:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: >-
+      Optional secret that salts the per-IP hash. Left empty, the random ID inside this stack's
+      ARN is used instead, which a stranger cannot guess from the bucket name. Pass it on every
+      deploy (an omitted parameter resets to its default); changing it only restarts today's per-IP counts.
   EscalationEmail:
     Type: String
     Default: ""
@@ -33,14 +41,15 @@ Parameters:
       mail first; alerts arrive only after the link in it is clicked.
   VoiceJobsPerIpPerDay:
     Type: Number
-    Default: 20
-    Description: Cap on Transcribe jobs per caller IP per UTC day, so one script cannot use up VoiceJobsPerDay. The IP is stored only as a daily hash.
+    Default: 50
+    Description: Cap on Transcribe jobs per caller IP per UTC day, so one script cannot use up VoiceJobsPerDay. The IP is stored only as a daily salted hash. A judging room often shares one IP, so keep this well above the number of people testing at once.
   VocabularyName:
     Type: String
     Default: ""
     Description: Optional Transcribe hi-IN custom vocabulary made by scripts/create_vocabulary.sh. Used only when READY.
 
 Conditions:
+  HasIpHashSalt: !Not [!Equals [!Ref IpHashSalt, ""]]
   HasEscalationEmail: !Not [!Equals [!Ref EscalationEmail, ""]]
 
 Globals:
@@ -163,6 +172,7 @@ Resources:
           VOCABULARY_NAME: !Ref VocabularyName
           VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
           VOICE_JOBS_PER_IP_PER_DAY: !Ref VoiceJobsPerIpPerDay
+          IP_HASH_SALT: !If [HasIpHashSalt, !Ref IpHashSalt, !Select [2, !Split ["/", !Ref "AWS::StackId"]]]
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3CrudPolicy: { BucketName: !Ref AudioBucket }

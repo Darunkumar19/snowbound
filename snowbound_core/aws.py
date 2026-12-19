@@ -208,7 +208,10 @@ def client_key(source_ip: Optional[str]) -> Optional[str]:
     """A per-day hash of the caller's IP, so the quota table never stores the address itself."""
     if not source_ip:
         return None
-    salt = f"{os.environ.get('BUCKET_NAME', '')}|{time.strftime('%Y-%m-%d', time.gmtime())}"
+    # IP_HASH_SALT is a secret (see the IpHashSalt parameter). Without it the bucket name is the
+    # only salt, which is not secret, so a local run still works but the hash is weaker.
+    secret = os.environ.get("IP_HASH_SALT") or os.environ.get("BUCKET_NAME", "")
+    salt = f"{secret}|{time.strftime('%Y-%m-%d', time.gmtime())}"
     return hashlib.sha256(f"{salt}|{source_ip}".encode()).hexdigest()[:20]
 
 
@@ -221,7 +224,7 @@ def take_client_quota(client: str) -> bool:
 
     So one script on one network cannot use up the stack-wide daily total while judges test.
     """
-    limit = int(os.environ.get("VOICE_JOBS_PER_IP_PER_DAY", "20"))
+    limit = int(os.environ.get("VOICE_JOBS_PER_IP_PER_DAY", "50"))
     try:
         table().update_item(
             Key=_client_quota_key(client),

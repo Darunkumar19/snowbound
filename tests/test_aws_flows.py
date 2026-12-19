@@ -355,8 +355,8 @@ def test_one_ip_cannot_use_up_the_daily_voice_total(env, monkeypatch):
     monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "2")
     s3 = boto3.client("s3", region_name="ap-south-1")
     s3.create_bucket(Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
-    s3.put_object(Bucket="snowbound-test-bucket", Key="samples/naggar_cleared.webm", Body=b"x")
     mod = _load_api()
+    s3.put_object(Bucket="snowbound-test-bucket", Key=mod.SAMPLES["cleared"], Body=b"x")
     monkeypatch.setattr(aws, "start_transcription", lambda *a, **k: None)
     monkeypatch.setattr(aws, "MAX_PENDING_VOICE_JOBS", 100)
     codes = [_voice_from(mod, "203.0.113.7")["statusCode"] for _ in range(3)]
