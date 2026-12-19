@@ -116,7 +116,12 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
         key = aws.upload_key(sid, event_id, "webm")
-        aws.copy_sample(sample, key)
+        try:
+            aws.copy_sample(sample, key)
+        except aws.ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                return respond(503, {"error": f"sample clip not uploaded yet ({sample}); run scripts/upload_samples.sh"})
+            raise
     else:
         event_id = body.get("eventId")
         key = body.get("key")

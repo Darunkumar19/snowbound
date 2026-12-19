@@ -1,0 +1,169 @@
+{
+  "commit": "8d260d9",
+  "engines": [
+    "A",
+    "B",
+    "C"
+  ],
+  "k": 0.2,
+  "kTuned": true,
+  "kTuning": [
+    {
+      "k": 0.0,
+      "meanPersonHoursA": 125475.598
+    },
+    {
+      "k": 0.2,
+      "meanPersonHoursA": 125378.431
+    },
+    {
+      "k": 0.4,
+      "meanPersonHoursA": 125678.047
+    },
+    {
+      "k": 0.6,
+      "meanPersonHoursA": 125705.2
+    },
+    {
+      "k": 0.8,
+      "meanPersonHoursA": 125879.821
+    },
+    {
+      "k": 1.0,
+      "meanPersonHoursA": 127675.83
+    },
+    {
+      "k": 1.5,
+      "meanPersonHoursA": 128270.866
+    }
+  ],
+  "tuneSeeds": 50,
+  "testSeeds": 100,
+  "testSeedRange": [
+    1000,
+    1099
+  ],
+  "closureRules": {
+    "blockProbability": 0.45,
+    "clearMultiplierMin": 0.7,
+    "clearMultiplierMax": 1.6
+  },
+  "tieTolerance": 0.01,
+  "caveat": "Simulated storms on this graph with these closure rules only. Closures are simulated, roads are OpenStreetMap segments (maintaining agency not verified) and populations are approximate.",
+  "personHoursCutOff": {
+    "vsB": {
+      "meanA": 116122.005,
+      "meanBaseline": 130296.121,
+      "worstA": 211016.828,
+      "largestLoss": 7843.813,
+      "winRate": 0.86,
+      "tieRate": 0.04,
+      "lossRate": 0.1,
+      "losingSeeds": [
+        1005,
+        1015,
+        1018,
+        1022,
+        1023,
+        1028,
+        1044,
+        1058,
+        1068,
+        1075
+      ]
+    },
+    "vsC": {
+      "meanA": 116122.005,
+      "meanBaseline": 122801.528,
+      "worstA": 211016.828,
+      "largestLoss": 9123.917,
+      "winRate": 0.69,
+      "tieRate": 0.16,
+      "lossRate": 0.15,
+      "losingSeeds": [
+        1003,
+        1005,
+        1015,
+        1023,
+        1028,
+        1041,
+        1044,
+        1055,
+        1058,
+        1064,
+        1075,
+        1080,
+        1085,
+        1093,
+        1099
+      ]
+    }
+  },
+  "hoursToAccessRestored": {
+    "vsB": {
+      "meanA": 13.725,
+      "meanBaseline": 14.037,
+      "worstA": 22.619,
+      "largestLoss": 7.159,
+      "winRate": 0.33,
+      "tieRate": 0.43,
+      "lossRate": 0.24,
+      "losingSeeds": [
+        1003,
+        1006,
+        1009,
+        1012,
+        1014,
+        1017,
+        1018,
+        1020,
+        1022,
+        1025,
+        1041,
+        1046,
+        1049,
+        1050,
+        1055,
+        1056,
+        1059,
+        1066,
+        1067,
+        1068,
+        1070,
+        1073,
+        1074,
+        1080
+      ]
+    },
+    "vsC": {
+      "meanA": 13.725,
+      "meanBaseline": 13.88,
+      "worstA": 22.619,
+      "largestLoss": 5.586,
+      "winRate": 0.22,
+      "tieRate": 0.64,
+      "lossRate": 0.14,
+      "losingSeeds": [
+        1003,
+        1008,
+        1009,
+        1011,
+        1020,
+        1025,
+        1039,
+        1046,
+        1049,
+        1055,
+        1059,
+        1065,
+        1066,
+        1074
+      ]
+    }
+  },
+  "stalledStorms": {
+    "A": 0,
+    "B": 0,
+    "C": 0
+  }
+}

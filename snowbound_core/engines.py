@@ -20,7 +20,9 @@ ENGINE_NAMES = {
     "B": "Nearest-first",
     "C": "Highest-population-first",
 }
-DEFAULT_K = 0.4
+# Tuned on seeds 0-49 with benchmark/run.py on the OSM graph (18 Dec 2026), then frozen.
+# The live planner uses this value; re-tune only with a new full benchmark run.
+DEFAULT_K = 0.2
 CRIT_WEIGHT = 1.5
 # The plan mentions a depth-5 bound on the downstream search. On a 25-30 node graph an
 # unbounded search is cheap, and a bound can hide villages at the end of a long chain of
