@@ -132,3 +132,24 @@ def test_frames_start_at_zero_and_end_restored():
     r = simulate(g, Storm(0, frozenset(blocked), _clear(g)), "A")
     assert r.frames[0].t_h == 0 and r.frames[0].cut_off == ["V3"]
     assert r.frames[-1].cut_off == []
+
+
+def _trapped_machine_graph():
+    return build(
+        [node("D", depot=True, spine=True), node("H1", hospital=True, spine=True), node("A"), node("V", pop=100)],
+        [edge("E_DH", "D", "H1", spine=True), edge("E_A", "D", "A"), edge("X", "A", "V", clear=2.0)],
+        [machine("M1", "D"), machine("M2", "D")],
+    )
+
+
+def test_machine_trapped_behind_a_reblocked_road_does_not_hide_that_road():
+    # M2 sits in village V, which a re-blocked road X cuts off from every hospital. M1 is free on the spine.
+    # Before the fix V counted as machine-reachable, so X was not a candidate and nobody was sent to clear it.
+    g = _trapped_machine_graph()
+    storm = Storm(seed=0, blocked=frozenset({"X"}), clear_h={"X": 2.0})
+    for engine in ENGINES:
+        plan = assign(g, engine, blocked={"X"}, clear_h=storm.clear_h, free_machines={"M1": "D", "M2": "V"},
+                      active_positions=["D", "V"])
+        assert [(a.machine_id, a.edge_id) for a in plan] == [("M1", "X")], engine
+        res = simulate(g, storm, engine, start_positions={"M1": "D", "M2": "V"}, record_frames=False)
+        assert not res.stalled and res.person_hours > 0, engine

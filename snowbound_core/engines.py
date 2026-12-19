@@ -270,8 +270,13 @@ def assign(
     blocked = set(blocked)
     salt = ",".join(sorted(blocked))  # makes the random engine's picks depend on the situation
     in_progress = set(in_progress)
-    R = machine_reachable(graph, blocked, list(active_positions) + list(free_machines.values()))
     H = hospital_connected(graph, blocked)
+    # R is "places a machine can drive to from the always-open spine". A machine trapped behind
+    # a road that blocked again sits in a pocket with no hospital link; counting that pocket as
+    # reachable would hide the road out of it (both ends "reachable") and the pocket's villages.
+    # Keeping R inside H restores the frontier. When R is already inside H, which holds whenever
+    # no road re-blocks (every Kullu benchmark storm), this changes nothing.
+    R = machine_reachable(graph, blocked, list(active_positions) + list(free_machines.values())) & H
 
     def region_of(outside: str, covered: set) -> Region:
         return downstream_region(
