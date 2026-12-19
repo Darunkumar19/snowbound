@@ -177,3 +177,11 @@ def test_timeouts_and_pending_flags_expire():
     assert pending_voice_jobs(s, 10_000 + VOICE_JOB_MAX_AGE_MS) == []
     assert replan_pending(s, 10_001) and not replan_stale(s, 10_001)
     assert replan_stale(s, 10_000 + REPLAN_MAX_AGE_MS) and not replan_pending(s, 10_000 + REPLAN_MAX_AGE_MS)
+
+
+def test_manual_and_event_plan_ids_sort_by_time():
+    older_manual = ids.manual_plan_id(1_734_400_000_000)
+    newer_event = ids.plan_id_for_event(ids.new_event_id(1_734_400_000_001))
+    newer_manual = ids.manual_plan_id(1_734_400_000_002)
+    assert sorted([newer_manual, newer_event, older_manual]) == [older_manual, newer_event, newer_manual]
+    assert all(ids.valid_plan_id(p) for p in (older_manual, newer_event, newer_manual))

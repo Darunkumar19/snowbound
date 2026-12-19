@@ -511,7 +511,7 @@ function renderHeadlinePlan(p) {
 const STAMP_TEXT = {
   PENDING: "Awaiting approval", APPROVING: "Approving", REJECTING: "Rejecting", APPROVED: "Approved",
   REJECTED: "Rejected", SUPERSEDED: "Superseded", ESCALATED: "Timed out", NOTHING_TO_DO: "Nothing to do",
-  ALL_BUSY: "All machines busy",
+  ALL_BUSY: "All machines busy", COVERED: "Waiting",
 };
 const STATUS_NOTE = {
   SUPERSEDED: "A newer plan replaced this one.",
@@ -519,6 +519,7 @@ const STATUS_NOTE = {
   REJECTED: "Rejected. Machines keep their current work.",
   NOTHING_TO_DO: "No blocked road reconnects a village right now.",
   ALL_BUSY: "All machines are assigned; waiting for crew reports.",
+  COVERED: "Every cut-off village is behind a road a machine is already clearing, so the free machine waits for the next crew report.",
   ALL_OPEN: "All roads are open.",
 };
 
@@ -528,6 +529,7 @@ function planShownStatus(p) {
   if (p?.status !== "NOTHING_TO_DO" || !current) return p?.status;
   if (!(current.blockedEdges || []).length) return "ALL_OPEN";
   if (!(current.machines || []).some((m) => m.status === "FREE")) return "ALL_BUSY";
+  if ((current.cutOffVillages || []).length) return "COVERED";
   return "NOTHING_TO_DO";
 }
 
@@ -727,7 +729,9 @@ function renderBench(b) {
   }
   box.append(t);
   const stalled = b.stalledStorms ? ` Stalled storms: ${Object.entries(b.stalledStorms).map(([k, v]) => `${k} ${v}`).join(", ")}.` : "";
-  box.append(el("p", `Means over ${n} test storms. k = ${b.k}, commit ${b.commit}.${stalled}`, "bench-meta"));
+  const meta = el("p", `Means over ${n} simulated test storms, not the live demo storm, so they differ from the plan estimate above.${stalled}`, "bench-meta");
+  meta.title = `Planner setting k = ${b.k}, benchmark commit ${b.commit}`;
+  box.append(meta);
 }
 
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip
