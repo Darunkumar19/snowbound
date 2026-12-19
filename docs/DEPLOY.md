@@ -65,15 +65,48 @@ Result on 19 Dec: `GET /state` 200, `POST /plans` 201 (assignments for JCB-03, J
 
 **Not tested:** `POST /voice-update` (Transcribe was not yet activated on the account), the approve and reject endpoints, the 30-second demo timeout, and the Bedrock extractor. The plan flow is therefore verified only as far as a PENDING plan.
 
-## After the first deploy
+## Frontend on Amplify Hosting (manual deploy, no Git connection)
 
-1. Copy `frontend/config.example.js` to `frontend/config.js`, set the API URL, and publish `frontend/` on Amplify Hosting (`scripts/sync_frontend.sh`).
-2. Redeploy with `--parameter-overrides AllowedOrigin=https://<your-amplify-domain>` so only the dashboard can call the API from a browser.
-3. Record the three Hindi clips in `samples/` and run `scripts/upload_samples.sh`, then optionally `scripts/create_vocabulary.sh`.
-4. Check one real Transcribe EventBridge payload (plan section 9, item 6) and confirm the Nova Lite destination Regions with `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"` if you switch to `Extractor=bedrock`.
+Done on 19 Dec 2026. Amplify app `d24abmps0njdwd` in `ap-south-1`, branch `main`, live at `https://main.d24abmps0njdwd.amplifyapp.com`.
+
+```bash
+bash scripts/sync_frontend.sh snowbound      # writes frontend/graph.json and frontend/config.js (gitignored)
+cd frontend && tar.exe -a -c -f ../frontend.zip *   # index.html must sit at the zip root
+aws amplify create-app --name snowbound --region ap-south-1                    # returns the app id
+aws amplify create-branch --app-id <appId> --branch-name main --region ap-south-1
+aws amplify create-deployment --app-id <appId> --branch-name main --region ap-south-1   # returns jobId and zipUploadUrl
+curl -T ../frontend.zip "<zipUploadUrl>"                                        # no extra headers; expect HTTP 200
+aws amplify start-deployment --app-id <appId> --branch-name main --job-id <jobId> --region ap-south-1
+aws amplify get-job --app-id <appId> --branch-name main --job-id <jobId> --region ap-south-1   # wait for SUCCEED
+```
+
+`frontend/config.js` is in `.gitignore` and stays out of the repo. It is generated from the stack outputs and shipped only inside the zip. To publish a frontend change, rebuild the zip and repeat the last four commands (`create-deployment` onwards).
+
+## Lock CORS to the dashboard
+
+`AllowedOrigin` defaults to `*`. After the Amplify URL exists, redeploy with it (no trailing slash):
+
+```bash
+cd backend
+sam deploy --stack-name snowbound --region ap-south-1 \
+  --capabilities CAPABILITY_IAM --resolve-s3 \
+  --no-confirm-changeset --no-fail-on-empty-changeset \
+  --parameter-overrides AllowedOrigin=https://main.d24abmps0njdwd.amplifyapp.com
+```
+
+Only the HTTP API and the bucket CORS rules changed. **Pass this override on every later `sam deploy`**, otherwise the parameter may fall back to `*`.
+
+Checks on 19 Dec: a CORS preflight from the Amplify origin returned 204 with `access-control-allow-origin` set to that origin; the same request from `https://example.com` returned 204 with no allow-origin header, so a browser blocks it. The page loaded the Kullu valley map (21 cut-off villages, 16 blocked roads) and called `GET /state` successfully with no console errors. "Plan now" was not clicked on the live page.
+
+## Still to do
+
+1. Record the three Hindi clips in `samples/` and run `scripts/upload_samples.sh`; optionally `scripts/create_vocabulary.sh`.
+2. Once Transcribe is activated on the account, test `POST /voice-update`, and check one real Transcribe EventBridge payload (plan section 9, item 6).
+3. To use the Bedrock extractor, deploy with `Extractor=bedrock` and first confirm the Nova Lite destination Regions: `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"`.
+4. Test approve, reject and the 30-second demo timeout on the live stack.
 
 ## Redeploying and tearing down
 
-Redeploy: pull `main`, run the build and deploy commands above again. SAM updates the stack in place.
+Redeploy: pull `main`, run the build and deploy commands above again, **with the `AllowedOrigin` override**. SAM updates the stack in place.
 
-Tear down (deletes the table and the bucket's stack-owned resources; empty the bucket first): `aws s3 rm s3://<BucketName> --recursive`, then `aws cloudformation delete-stack --stack-name snowbound --region ap-south-1`.
+Tear down (empty the bucket first, then delete the stack and the Amplify app): `aws s3 rm s3://<BucketName> --recursive`, `aws cloudformation delete-stack --stack-name snowbound --region ap-south-1`, `aws amplify delete-app --app-id <appId> --region ap-south-1`.
