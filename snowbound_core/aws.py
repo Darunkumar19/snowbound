@@ -42,7 +42,7 @@ MEDIA_FORMATS = {
     "audio/ogg": "ogg",
     "audio/flac": "flac",
 }
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # plan section 9 item 4
 # Transcribe is billed per job and the API is public, so cap it: a few voice notes in
 # flight per session, and a stack-wide daily total (template parameter VoiceJobsPerDay).
 MAX_PENDING_VOICE_JOBS = 3
