@@ -5,7 +5,7 @@
 const FIXTURE = window.SNOWBOUND_FIXTURE || null; // set by fixture.js when the URL has ?fixture=1
 const API = (window.SNOWBOUND_CONFIG || {}).apiUrl;
 const $ = (id) => document.getElementById(id);
-const ENGINE_NAMES = { A: "Snowbound", B: "Nearest-first", C: "Biggest village first" };
+const ENGINE_NAMES = { A: "Snowbound", B: "Nearest-first", C: "Biggest village first", R: "Random valid choice" };
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -778,7 +778,7 @@ function renderBench(b) {
   for (const [metric, label, f] of METRICS) {
     const mt = el("tr", undefined, "metric");
     const mtd = el("td", label); mtd.colSpan = 5; mt.append(mtd); t.append(mt);
-    for (const base of ["B", "C"]) {
+    for (const base of ["B", "C", "R"]) {
       const m = b[metric]?.[`vs${base}`];
       if (!m) continue;
       const loses = m.lossRate > m.winRate;
@@ -799,6 +799,10 @@ function renderBench(b) {
   const meta = el("p", `Means over ${n} simulated test storms, not the live demo storm, so they differ from the plan estimate above.${stalled}`, "bench-meta");
   meta.title = `Planner setting k = ${b.k}, benchmark commit ${b.commit}`;
   box.append(meta);
+  const g = b.optimalityGap;
+  if (g && g.A) {
+    box.append(el("p", `Against the best possible dispatch (exhaustive search) on ${g.storms} small storms: Snowbound is ${g.A.meanGapPct}% above it on average and matches it in ${g.A.matchesBest}; nearest-first ${g.B.meanGapPct}%, random ${g.R.meanGapPct}%.`, "bench-meta"));
+  }
 }
 
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip

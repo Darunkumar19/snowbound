@@ -1,5 +1,5 @@
 {
-  "commit": "7a8b44c",
+  "commit": "2366b27",
   "engines": [
     "A",
     "B",
@@ -101,6 +101,16 @@
         1093,
         1099
       ]
+    },
+    "vsR": {
+      "meanA": 115440.98,
+      "meanBaseline": 177773.93,
+      "worstA": 211016.828,
+      "largestLoss": 0.0,
+      "winRate": 1.0,
+      "tieRate": 0.0,
+      "lossRate": 0.0,
+      "losingSeeds": []
     }
   },
   "hoursToAccessRestored": {
@@ -163,11 +173,111 @@
         1070,
         1074
       ]
+    },
+    "vsR": {
+      "meanA": 13.591,
+      "meanBaseline": 18.767,
+      "worstA": 22.619,
+      "largestLoss": 2.444,
+      "winRate": 0.88,
+      "tieRate": 0.02,
+      "lossRate": 0.1,
+      "losingSeeds": [
+        1008,
+        1012,
+        1020,
+        1022,
+        1029,
+        1055,
+        1068,
+        1073,
+        1074,
+        1087
+      ]
     }
   },
   "stalledStorms": {
     "A": 0,
     "B": 0,
-    "C": 0
+    "C": 0,
+    "R": 0
+  },
+  "kCheckOnTestSeeds": {
+    "0.0": 115368.133,
+    "0.2": 115440.98
+  },
+  "optimalityGap": {
+    "storms": 40,
+    "skippedTooBig": 0,
+    "rules": {
+      "blockProbability": 0.15,
+      "clearMultiplierMin": 0.7,
+      "clearMultiplierMax": 1.6
+    },
+    "maxBlockedRoads": 6,
+    "meanBlockedRoads": 4.275,
+    "seeds": [
+      2000,
+      2001,
+      2004,
+      2005,
+      2006,
+      2007,
+      2009,
+      2011,
+      2012,
+      2013,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2023,
+      2024,
+      2025,
+      2026,
+      2029,
+      2030,
+      2031,
+      2032,
+      2033,
+      2034,
+      2035,
+      2036,
+      2037,
+      2040,
+      2041,
+      2042,
+      2043,
+      2045,
+      2046,
+      2047,
+      2049,
+      2050,
+      2051
+    ],
+    "note": "Best = lowest person-hours over every dispatch order under the same move rules (exhaustive search, machines may wait). Small simulated storms only.",
+    "A": {
+      "meanGapPct": 0.19,
+      "worstGapPct": 5.09,
+      "matchesBest": 37
+    },
+    "B": {
+      "meanGapPct": 1.03,
+      "worstGapPct": 28.1,
+      "matchesBest": 36
+    },
+    "C": {
+      "meanGapPct": 1.21,
+      "worstGapPct": 28.1,
+      "matchesBest": 36
+    },
+    "R": {
+      "meanGapPct": 43.68,
+      "worstGapPct": 169.37,
+      "matchesBest": 3
+    }
   }
 }

@@ -21,7 +21,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from snowbound_core.benchmark import PUBLISHED_PATH, TEST_SEEDS, TUNE_SEEDS, run_benchmark, run_storm  # noqa: E402
+from snowbound_core.benchmark import (  # noqa: E402
+    PUBLISHED_PATH,
+    TEST_SEEDS,
+    TUNE_SEEDS,
+    optimality_gap,
+    run_benchmark,
+    run_storm,
+)
 from snowbound_core.engines import DEFAULT_K  # noqa: E402
 from snowbound_core.graph import load_default_graph, load_graph, long_path  # noqa: E402
 
@@ -66,6 +73,8 @@ def main() -> int:
     tune = TUNE_SEEDS[:5] if args.quick else TUNE_SEEDS
     test = TEST_SEEDS[:10] if args.quick else TEST_SEEDS
     result = run_benchmark(graph, k=args.k, tune_seeds=tune, test_seeds=test, commit=git_commit())
+    if not args.quick:
+        result["optimalityGap"] = optimality_gap(graph, k=result["k"])
     if args.quick:
         result["caveat"] = "QUICK SMOKE RUN - not a published result. " + result["caveat"]
 
@@ -79,11 +88,16 @@ def main() -> int:
 
     ph = result["personHoursCutOff"]
     print(f"k={result['k']} ({'tuned' if result['kTuned'] else 'fixed'}), test storms={result['testSeeds']}, commit={result['commit']}")
-    for base in ("vsB", "vsC"):
+    for base in ("vsB", "vsC", "vsR"):
         m = ph[base]
         print(f"  person-hours A {m['meanA']} vs {base[2:]} {m['meanBaseline']}: "
               f"win {m['winRate']:.0%} tie {m['tieRate']:.0%} loss {m['lossRate']:.0%}")
     print(f"  stalled storms: {result['stalledStorms']}")
+    print(f"  k check on test seeds (not used to choose k): {result['kCheckOnTestSeeds']}")
+    gap = result.get("optimalityGap")
+    if gap:
+        print(f"  optimality gap on {gap['storms']} small storms: " + ", ".join(
+            f"{e} {gap[e]['meanGapPct']}% (best in {gap[e]['matchesBest']})" for e in ("A", "B", "C", "R")))
     print(f"wrote {out}")
     return 0
 

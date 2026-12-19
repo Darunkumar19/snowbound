@@ -75,6 +75,22 @@ Full numbers, losing seeds included: `snowbound_core/data/benchmark_results.json
 | Person-hours cut off, vs C (largest village first) | 115,441 | 121,427 | 67 | 15 | 18 |
 | Hours until no village is cut off, vs B | 13.6 | 14.0 | 36 | 41 | 23 |
 | Hours until no village is cut off, vs C | 13.6 | 13.8 | 22 | 63 | 15 |
+| Person-hours cut off, vs R (random valid choice) | 115,441 | 177,774 | 100 | 0 | 0 |
+| Hours until no village is cut off, vs R | 13.6 | 18.8 | 88 | 2 | 10 |
+
+R is a floor, not a rival: each free machine takes a random reachable blocked road
+(same frontier and coverage rules, fixed hash per storm so runs repeat).
+
+**Optimality gap on small storms.** On 40 small simulated storms (block probability
+0.15, at most 6 blocked roads, seeds from 2000) `snowbound_core/optimal.py` finds the
+lowest possible person-hours by exhaustive search under the same move rules. Mean gap
+above that best: A 0.19% (matches it in 37 of 40), B 1.03% (36), C 1.21% (36), R 43.68% (3).
+This says the heuristic is near the best on small storms only; the 100 test storms are too
+big to search, so their gap is unknown.
+
+**The k term.** k was tuned on seeds 0-49 and frozen at 0.2. On the test storms k = 0
+scores slightly better (115,368 vs 115,441 person-hours, 0.06%), so the downstream term
+adds nothing measurable on this graph. We report it rather than re-tune on test data.
 
 Engine A's heuristic targets person-hours, not the time until the last village is
 reconnected, and on that second metric it is close to both baselines. The result holds for

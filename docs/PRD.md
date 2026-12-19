@@ -82,6 +82,10 @@ Current result on the real OSM graph, 100 test storms (seeds 1000 to 1099), `k` 
 | Person-hours cut off | Biggest-village-first (C) | 115,441 | 121,427 | 67 / 15 / 18 |
 | Hours to access restored | Nearest-first (B) | 13.6 h | 14.0 h | 36 / 41 / 23 |
 | Hours to access restored | Biggest-village-first (C) | 13.6 h | 13.8 h | 22 / 63 / 15 |
+| Person-hours cut off | Random valid choice (R) | 115,441 | 177,774 | 100 / 0 / 0 |
+| Hours to access restored | Random valid choice (R) | 13.6 h | 18.8 h | 88 / 2 / 10 |
+
+Optimality gap (40 small storms, at most 6 blocked roads, exhaustive search in `snowbound_core/optimal.py`): A 0.19% above the best on average (best in 37 of 40), B 1.03%, C 1.21%, R 43.68%. Small storms only. On the test storms k = 0 scores 0.06% better than the tuned k = 0.2, so the downstream term is not shown to help.
 
 The honest story: Engine A clearly reduces person-hours cut off, but is roughly level with both baselines on time until all access is restored. Say both.
 

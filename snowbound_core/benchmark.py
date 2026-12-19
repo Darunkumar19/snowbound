@@ -14,7 +14,7 @@ import math
 from statistics import fmean
 from typing import Iterable, Mapping, Optional, Sequence
 
-from .engines import ENGINES
+from .engines import ENGINES, RANDOM_ENGINE
 from .graph import DATA_DIR, Graph, long_path
 from .simulator import DEFAULT_RULES, generate_storm, simulate
 
@@ -23,6 +23,12 @@ TEST_SEEDS = tuple(range(1000, 1100))
 K_GRID = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.5)
 TIE_TOLERANCE = 0.01
 METRICS = ("personHoursCutOff", "hoursToAccessRestored")
+BASELINES = ("B", "C", RANDOM_ENGINE)
+# Optimality gap: storms small enough for exhaustive search (snowbound_core/optimal.py).
+SMALL_STORM_RULES = {"blockProbability": 0.15}
+SMALL_STORM_SEEDS = tuple(range(2000, 2400))
+SMALL_STORM_COUNT = 40
+SMALL_STORM_MAX_BLOCKED = 6
 PUBLISHED_PATH = DATA_DIR / "benchmark_results.json"
 CAVEAT = (
     "Simulated storms on this graph with these closure rules only. Closures are simulated, "
@@ -112,7 +118,7 @@ def run_benchmark(
     if tuned:
         k, tuning_table = tune_k(graph, tune_seeds, rules=rules_used)
     seeds = list(test_seeds)
-    runs = [run_storm(graph, s, k, rules_used) for s in seeds]
+    runs = [run_storm(graph, s, k, rules_used, engines=ENGINES + (RANDOM_ENGINE,)) for s in seeds]
     result = {
         "commit": commit,
         "engines": list(ENGINES),
@@ -129,10 +135,75 @@ def run_benchmark(
     for i, metric in enumerate(METRICS):
         a_values = [r["A"][i] for r in runs]
         result[metric] = {
-            f"vs{b}": compare(seeds, a_values, [r[b][i] for r in runs]) for b in ("B", "C")
+            f"vs{b}": compare(seeds, a_values, [r[b][i] for r in runs]) for b in BASELINES
         }
-    result["stalledStorms"] = {e: sum(1 for r in runs if math.isinf(r[e][0])) for e in ENGINES}
+    result["stalledStorms"] = {e: sum(1 for r in runs if math.isinf(r[e][0])) for e in ENGINES + (RANDOM_ENGINE,)}
+    # Reported, not used for any choice: k was frozen on the tuning seeds above.
+    result["kCheckOnTestSeeds"] = {
+        str(kk): _mean([run_storm(graph, s, kk, rules_used, engines=("A",))["A"][0] for s in seeds])
+        for kk in sorted({0.0, k})
+    }
     return result
+
+
+def _person_hours(graph: Graph, storm, engine: str, k: float) -> float:
+    r = simulate(graph, storm, engine, k=k, record_frames=False)
+    return math.inf if r.stalled else r.person_hours
+
+
+def optimality_gap(
+    graph: Graph,
+    *,
+    rules: Mapping[str, float] = SMALL_STORM_RULES,
+    seeds: Sequence[int] = SMALL_STORM_SEEDS,
+    count: int = SMALL_STORM_COUNT,
+    max_blocked: int = SMALL_STORM_MAX_BLOCKED,
+    k: Optional[float] = None,
+) -> dict:
+    """Each engine's person-hours against the best dispatch found by exhaustive search.
+
+    Only storms with at most ``max_blocked`` blocked roads (and at least one village cut
+    off) are used, because the search grows quickly. The gap says nothing about the large
+    test storms; it is a sanity check that the heuristic is near the best on small ones.
+    """
+    from .engines import DEFAULT_K
+    from .optimal import best_person_hours
+    from .reach import cut_off_villages
+
+    k = DEFAULT_K if k is None else k
+    engines = ENGINES + (RANDOM_ENGINE,)
+    rows = []
+    skipped = 0
+    for seed in seeds:
+        if len(rows) >= count:
+            break
+        storm = generate_storm(graph, seed, rules)
+        if len(storm.blocked) > max_blocked or not cut_off_villages(graph, storm.blocked):
+            continue
+        best = best_person_hours(graph, storm)
+        if best is None:
+            skipped += 1
+            continue
+        rows.append((seed, len(storm.blocked), best,
+                     {e: _person_hours(graph, storm, e, k) for e in engines}))
+    out = {
+        "storms": len(rows),
+        "skippedTooBig": skipped,
+        "rules": {**DEFAULT_RULES, **rules},
+        "maxBlockedRoads": max_blocked,
+        "meanBlockedRoads": _mean([r[1] for r in rows]),
+        "seeds": [r[0] for r in rows],
+        "note": "Best = lowest person-hours over every dispatch order under the same move rules "
+                "(exhaustive search, machines may wait). Small simulated storms only.",
+    }
+    for e in engines:
+        gaps = [((r[3][e] - r[2]) / r[2]) if r[2] > 0 else 0.0 for r in rows]
+        out[e] = {
+            "meanGapPct": round(100 * fmean(gaps), 2) if gaps else None,
+            "worstGapPct": round(100 * max(gaps), 2) if gaps else None,
+            "matchesBest": sum(1 for g in gaps if g <= 1e-6),
+        }
+    return out
 
 
 def load_published_results():
