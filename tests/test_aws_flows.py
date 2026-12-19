@@ -302,3 +302,33 @@ def test_escalation_still_succeeds_when_the_alert_cannot_be_sent(env, monkeypatc
     monkeypatch.setenv("ESCALATION_TOPIC_ARN", "arn:aws:sns:ap-south-1:123456789012:missing")
     assert aws.plan_outcome(SID, plan_id, "ESCALATE") == "ESCALATED"
     assert any(n["kind"] == "ESCALATED" for n in aws.latest_items(SID, "NOTE#"))
+
+# ------------------------------------------------------------------ APPLY race (review item 7)
+
+
+def test_apply_does_not_bring_back_a_machine_that_broke_mid_apply(env, monkeypatch):
+    plan_id = ids.plan_id_for_event("1734400000000-e1e2e3")
+    _approving_plan(plan_id, "1734400000000-e1e2e3")
+    victim = aws.get_plan(SID, plan_id)["assignments"][0]["machineId"]
+    from snowbound_core import state as state_mod
+    real_apply = state_mod.apply_plan
+    calls = []
+
+    def apply_then_break(state, assignments):
+        out = real_apply(state, assignments)
+        if not calls:  # a crew note lands between APPLY's read and its write
+            machines = [dict(m, status="BROKEN", edgeId=None) if m["id"] == victim else m for m in state["machines"]]
+            aws.table().update_item(
+                Key={"PK": aws.pk(SID), "SK": "STATE"},
+                UpdateExpression="SET machines = :m, updatedAt = :u",
+                ExpressionAttributeValues={":m": aws.to_ddb(machines), ":u": int(state["updatedAt"]) + 5},
+            )
+        calls.append(1)
+        return out
+
+    monkeypatch.setattr(state_mod, "apply_plan", apply_then_break)  # aws imports it at call time
+    assert aws.plan_outcome(SID, plan_id, "APPLY") == "APPROVED"
+    assert len(calls) == 2
+    machines = {m["id"]: m for m in aws.get_state(SID)["machines"]}
+    assert machines[victim]["status"] == "BROKEN"
+    assert any(m["status"] == "ASSIGNED" for m in machines.values())

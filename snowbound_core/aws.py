@@ -498,60 +498,72 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
         return "SKIPPED"
     key = {"PK": pk(session_id), "SK": f"PLAN#{plan_id}"}
     if action == "APPLY":
-        state = get_state(session_id)
-        if state is None:
-            return "SKIPPED"
-        new_state = apply_plan(state, plan.get("assignments", []))
         ser = TypeSerializer()
-        try:
-            ddb_client().transact_write_items(
-                TransactItems=[
-                    {
-                        "Update": {
-                            "TableName": env("TABLE_NAME"),
-                            "Key": {k: ser.serialize(v) for k, v in key.items()},
-                            "UpdateExpression": "SET #s = :applied REMOVE taskToken",
-                            "ConditionExpression": "#s = :approving",
-                            "ExpressionAttributeNames": {"#s": "status"},
-                            "ExpressionAttributeValues": {
-                                ":applied": ser.serialize("APPROVED"),
-                                ":approving": ser.serialize("APPROVING"),
-                            },
-                        }
-                    },
-                    {
-                        "Update": {
-                            "TableName": env("TABLE_NAME"),
-                            "Key": {"PK": ser.serialize(pk(session_id)), "SK": ser.serialize("STATE")},
-                            "UpdateExpression": "SET machines = :m, updatedAt = :u",
-                            "ConditionExpression": "currentPlanId = :p",
-                            "ExpressionAttributeValues": {
-                                ":m": ser.serialize(to_ddb(new_state["machines"])),
-                                ":u": ser.serialize(now_ms()),
-                                ":p": ser.serialize(plan_id),
-                            },
-                        }
-                    },
-                ]
-            )
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] != "TransactionCanceledException":
-                raise
-            # No longer the current plan (superseded or reset while approving). Apply
-            # nothing, and never leave it stuck in APPROVING.
+        # Optimistic lock on STATE.updatedAt: a crew update (say JCB-03 broke down) written
+        # between our read and our write must not be overwritten by machines computed from
+        # the older state, or the broken machine would come back ASSIGNED. On a lost race,
+        # read again and recompute; apply_plan skips machines no longer FREE.
+        for _attempt in range(4):
+            state = get_state(session_id)
+            if state is None:
+                return "SKIPPED"
+            if state.get("currentPlanId") != plan_id:
+                break  # superseded or reset while approving
+            new_state = apply_plan(state, plan.get("assignments", []))
             try:
-                table().update_item(
-                    Key=key,
-                    UpdateExpression="SET #s = :sup REMOVE taskToken",
-                    ConditionExpression="#s = :approving",
-                    ExpressionAttributeNames={"#s": "status"},
-                    ExpressionAttributeValues={":sup": "SUPERSEDED", ":approving": "APPROVING"},
+                ddb_client().transact_write_items(
+                    TransactItems=[
+                        {
+                            "Update": {
+                                "TableName": env("TABLE_NAME"),
+                                "Key": {k: ser.serialize(v) for k, v in key.items()},
+                                "UpdateExpression": "SET #s = :applied REMOVE taskToken",
+                                "ConditionExpression": "#s = :approving",
+                                "ExpressionAttributeNames": {"#s": "status"},
+                                "ExpressionAttributeValues": {
+                                    ":applied": ser.serialize("APPROVED"),
+                                    ":approving": ser.serialize("APPROVING"),
+                                },
+                            }
+                        },
+                        {
+                            "Update": {
+                                "TableName": env("TABLE_NAME"),
+                                "Key": {"PK": ser.serialize(pk(session_id)), "SK": ser.serialize("STATE")},
+                                "UpdateExpression": "SET machines = :m, updatedAt = :u",
+                                "ConditionExpression": "currentPlanId = :p AND updatedAt = :old",
+                                "ExpressionAttributeValues": {
+                                    ":m": ser.serialize(to_ddb(new_state["machines"])),
+                                    ":u": ser.serialize(max(now_ms(), int(state["updatedAt"]) + 1)),
+                                    ":p": ser.serialize(plan_id),
+                                    ":old": ser.serialize(to_ddb(state["updatedAt"])),
+                                },
+                            }
+                        },
+                    ]
                 )
-            except ClientError as inner:
-                if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "TransactionCanceledException":
                     raise
-            return "SUPERSEDED"
-        return "APPROVED"
+                reasons = [r.get("Code") for r in exc.response.get("CancellationReasons", [])]
+                if reasons and reasons[0] == "ConditionalCheckFailed":
+                    return "SKIPPED"  # the plan is no longer APPROVING; someone else finished it
+                continue  # STATE changed under us (or the plan stopped being current): re-read
+            return "APPROVED"
+        # No longer the current plan (superseded or reset while approving), or STATE kept
+        # changing. Apply nothing, and never leave the plan stuck in APPROVING.
+        try:
+            table().update_item(
+                Key=key,
+                UpdateExpression="SET #s = :sup REMOVE taskToken",
+                ConditionExpression="#s = :approving",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":sup": "SUPERSEDED", ":approving": "APPROVING"},
+            )
+        except ClientError as inner:
+            if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        return "SUPERSEDED"
 
     target = {"REJECT": "REJECTED", "ESCALATE": "ESCALATED"}.get(action)
     if target is None:
