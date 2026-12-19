@@ -7,6 +7,8 @@ benchmark difference comes from the scoring.
 
 from __future__ import annotations
 
+import heapq
+import math
 from collections import deque
 from dataclasses import dataclass
 from typing import Iterable, Mapping
@@ -166,6 +168,72 @@ def score(engine: str, k: float, region: Region, travel_h: float, clear_h: float
     raise ValueError(f"unknown engine {engine!r}")
 
 
+def _clear_dist(graph: Graph, sources: Mapping[str, float], nodes: set, blocked, clear_h) -> dict:
+    """Hours of clearing from the nearest source to each node, moving only inside ``nodes``."""
+    dist = dict(sources)
+    heap = [(d, n) for n, d in sources.items()]
+    heapq.heapify(heap)
+    while heap:
+        d, n = heapq.heappop(heap)
+        if d > dist.get(n, math.inf):
+            continue
+        for eid, nb in graph.adj[n]:
+            if nb not in nodes:
+                continue
+            e = graph.edges[eid]
+            nd = d + (clear_h.get(eid, e.clear_time_h) if not is_open(e, blocked) else 0.0)
+            if nd < dist.get(nb, math.inf):
+                dist[nb] = nd
+                heapq.heappush(heap, (nd, nb))
+    return dist
+
+
+def second_front_region(
+    graph: Graph,
+    entry: str,
+    entry_clear: float,
+    *,
+    R: set,
+    H: set,
+    fronts: Mapping[str, float],
+    blocked,
+    clear_h: Mapping[str, float],
+    max_depth=MAX_DEPTH,
+) -> Region:
+    """The part of an already-covered pocket that this entry reaches before the existing fronts.
+
+    A pocket (say a chain of villages with several blocked roads inside) is covered once
+    one machine works on one way in. Without this, a free machine at another way in sits
+    idle. Here each node of the pocket goes to whichever way in reaches it with fewer
+    hours of clearing; only the nodes this entry wins count, so the two machines never
+    claim the same villages.
+    """
+    full = downstream_region(graph, entry, R=R, H=H, covered=set(), blocked=blocked, clear_h=clear_h,
+                             max_depth=max_depth)
+    nodes = set(full.nodes)
+    if not nodes:
+        return EMPTY_REGION
+    old_sources = {n: c for n, c in fronts.items() if n in nodes}
+    if not old_sources:
+        return EMPTY_REGION
+    d_new = _clear_dist(graph, {entry: entry_clear}, nodes, blocked, clear_h)
+    d_old = _clear_dist(graph, old_sources, nodes, blocked, clear_h)
+    mine = frozenset(n for n in nodes if d_new.get(n, math.inf) < d_old.get(n, math.inf))
+    cut = [graph.nodes[n] for n in mine if graph.nodes[n].is_village and n not in H]
+    t_down = 0.0
+    for eid in blocked:
+        e = graph.edges.get(eid)
+        if e is not None and not e.is_spine and e.u in mine and e.v in mine:
+            t_down += clear_h.get(eid, e.clear_time_h)
+    return Region(
+        nodes=mine,
+        population=sum(n.population for n in cut),
+        max_population=max((n.population for n in cut), default=0),
+        critical=any(graph.nodes[n].is_critical and n not in H for n in mine),
+        t_down=t_down,
+    )
+
+
 def assign(
     graph: Graph,
     engine: str,
@@ -198,11 +266,14 @@ def assign(
         )
 
     covered: set = set()
+    fronts: dict = {}  # node just beyond a road being cleared -> clearing hours of that road
     for eid in sorted(in_progress):
         e = graph.edges.get(eid)
         if e is None or (e.u in R) == (e.v in R):
             continue
-        covered |= region_of(e.v if e.u in R else e.u, covered).nodes
+        outside = e.v if e.u in R else e.u
+        covered |= region_of(outside, covered).nodes
+        fronts[outside] = min(fronts.get(outside, math.inf), clear_h.get(eid, e.clear_time_h))
 
     travel = {
         mid: travel_hours(graph, blocked, node, graph.machines[mid].speed_kmh)
@@ -224,6 +295,22 @@ def assign(
                     continue
                 s = score(engine, k, region, t, clear)
                 candidates.append((-s, t, mid, eid, inside, outside, region, clear))
+        if not candidates:
+            # Second front: every way in leads to a pocket another machine already works
+            # on. Open another way in where it reaches part of the pocket sooner, rather
+            # than leave the machine idle while villages are cut off.
+            for eid, inside, outside in frontier_edges(graph, blocked, R, exclude=used_edges):
+                clear = clear_h.get(eid, graph.edges[eid].clear_time_h)
+                region = second_front_region(graph, outside, clear, R=R, H=H, fronts=fronts, blocked=blocked,
+                                             clear_h=clear_h, max_depth=max_depth)
+                if region.population <= 0:
+                    continue
+                for mid in free:
+                    t = travel[mid].get(inside)
+                    if t is None:
+                        continue
+                    s = score(engine, k, region, t, clear)
+                    candidates.append((-s, t, mid, eid, inside, outside, region, clear))
         if not candidates:
             break
         candidates.sort(key=lambda c: c[:4])
@@ -255,4 +342,5 @@ def assign(
         del free[mid]
         used_edges.add(eid)
         covered |= region.nodes
+        fronts[outside] = min(fronts.get(outside, math.inf), clear)
     return out

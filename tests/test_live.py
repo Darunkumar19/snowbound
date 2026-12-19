@@ -179,6 +179,25 @@ def test_timeouts_and_pending_flags_expire():
     assert replan_stale(s, 10_000 + REPLAN_MAX_AGE_MS) and not replan_pending(s, 10_000 + REPLAN_MAX_AGE_MS)
 
 
+def test_free_machine_opens_a_second_way_into_a_covered_pocket():
+    """Demo storm: after DOZER-01 clears its road, the Naggar-Aleo pocket (one machine
+    already working in from Manali) can also be opened from Patlikuhal. Before the
+    second-front rule DOZER-01 sat idle while 20 villages were cut off."""
+    from snowbound_core.state import apply_crew_update, apply_plan, initial_state, plan_for_state
+
+    g = load_default_graph()
+    s = initial_state(g, 0)
+    first, _, _ = plan_for_state(g, s)
+    s = apply_plan(s, first)
+    dozer = next(a for a in first if a["machineId"] == "DOZER-01")
+    s, _ = apply_crew_update(g, s, {"status": "CLEARED", "road_id": dozer["edgeId"], "machine_id": "DOZER-01"})
+    plan, idle, _ = plan_for_state(g, s)
+    assert idle == []
+    assert [(a["machineId"], a["edgeId"]) for a in plan] == [("DOZER-01", "E_BRIDGE_NAGGAR")]
+    # It claims only the villages it reaches first, not the whole pocket.
+    assert plan[0]["marginalPopulation"] < 9280
+
+
 def test_manual_and_event_plan_ids_sort_by_time():
     older_manual = ids.manual_plan_id(1_734_400_000_000)
     newer_event = ids.plan_id_for_event(ids.new_event_id(1_734_400_000_001))

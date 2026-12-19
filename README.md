@@ -71,10 +71,10 @@ Full numbers, losing seeds included: `snowbound_core/data/benchmark_results.json
 
 | Metric | A (Snowbound) mean | Baseline mean | A wins | Ties | A loses |
 |---|---|---|---|---|---|
-| Person-hours cut off, vs B (nearest-first) | 116,122 | 130,296 | 86 | 4 | 10 |
-| Person-hours cut off, vs C (largest village first) | 116,122 | 122,802 | 69 | 16 | 15 |
-| Hours until no village is cut off, vs B | 13.7 | 14.0 | 33 | 43 | 24 |
-| Hours until no village is cut off, vs C | 13.7 | 13.9 | 22 | 64 | 14 |
+| Person-hours cut off, vs B (nearest-first) | 115,441 | 128,353 | 86 | 3 | 11 |
+| Person-hours cut off, vs C (largest village first) | 115,441 | 121,427 | 67 | 15 | 18 |
+| Hours until no village is cut off, vs B | 13.6 | 14.0 | 36 | 41 | 23 |
+| Hours until no village is cut off, vs C | 13.6 | 13.8 | 22 | 63 | 15 |
 
 Engine A's heuristic targets person-hours, not the time until the last village is
 reconnected, and on that second metric it is close to both baselines. The result holds for
