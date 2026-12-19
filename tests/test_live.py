@@ -105,6 +105,15 @@ def _upd(status, road=None, machine=None):
         ("नग्गर रोड खुली नहीं है", None),
         ("नग्गर रोड अभी तक नहीं खुली", None),
         ("", None),
+        # Transcribe can write नग्गर as नगर
+        ("नगर लिंक रोड खुल गई है", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        # hazard words report a block, unless the note says the road is open again
+        ("नग्गर रोड पर भूस्खलन हुआ है", _upd("BLOCKED", "E_BRIDGE_NAGGAR")),
+        ("सोलंग रोड पर हिमस्खलन", _upd("BLOCKED", "E_PALCHAN_SOLANG")),
+        ("मलबा हटा दिया, नग्गर रोड खुल गई", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        # a tree that broke is not a machine breakdown
+        ("जेसीबी तीन के पास पेड़ टूट गया", None),
+        ("जेसीबी तीन टूट गई", _upd("MACHINE_BROKEN", machine="JCB-03")),
     ],
 )
 def test_match_update(transcript, expected):
