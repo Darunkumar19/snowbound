@@ -27,8 +27,8 @@ update, the plan is recomputed, and the engineer approves or rejects the new pla
   Person-hours cut off: Engine A beat nearest-first in 86 storms, tied 4, lost 10. Against
   largest-village-first: won 69, tied 16, lost 15. On hours until no village is cut off it is
   close to both baselines (won 33, tied 43, lost 24 against nearest-first). Measured in
-  simulation, on this graph and these closure rules only. [Re-copy these numbers from
-  `snowbound_core/data/benchmark_results.json` after the final run.]
+  simulation, on this graph and these closure rules only. (Checked against
+  `snowbound_core/data/benchmark_results.json`, commit 8d260d9, on 19 Dec.)
 - **Human in the loop:** nothing is applied until the engineer approves; an unanswered plan
   times out and is escalated, not applied.
 
@@ -36,8 +36,10 @@ update, the plan is recomputed, and the engineer approves or rejects the new pla
 
 See the diagram and table in [ARCHITECTURE.md](ARCHITECTURE.md): API Gateway, Lambda, S3,
 Transcribe (`hi-IN`), EventBridge, DynamoDB with Streams, Step Functions
-(Standard, callback approval), SAM, and Amplify Hosting, all in `ap-south-1`.
-[Deployed and run end to end: not yet. Update this line after Gate 2.]
+(Standard, callback approval), SNS for escalation emails, SAM, and Amplify Hosting, all in
+`ap-south-1`. Deployed; the planning, approval, timeout and re-plan paths were run on the live
+stack on 19 Dec. [Voice path: blocked until the AWS account leaves the Free plan, where
+Transcribe is not available. Update this line once a voice note has gone through end to end.]
 
 The transcript is classified into `{road_id, machine_id, status}` by matching the graph's
 own road and machine names (Hindi and Roman) and a few status words such as खुल गई, बंद and
@@ -57,8 +59,8 @@ model is used in the product. The stack can switch this step to Amazon Bedrock
 - Clearing times and machine speeds are modelling assumptions.
 - ETAs in the live demo are estimates from the plan, not tracked progress.
 - The planner is a heuristic, not an optimal solver. We report where it loses.
-- The sample voice clips are recorded for the demo. [Hindi wording checked by a native
-  speaker: not yet.]
+- The three sample voice notes are synthetic: Amazon Polly's Hindi voice reading scripted
+  lines. They are not field recordings. [Hindi wording checked by a native speaker: not yet.]
 - No engineer or department uses or endorses this. Authentication (Cognito) is a next step.
 
 ## AI tools used
@@ -68,5 +70,4 @@ Listed in [AI_TOOLS.md](../AI_TOOLS.md). [Confirm the list is complete before su
 ## Credits
 
 Road data: OpenStreetMap contributors (ODbL), obtained through Overture Maps on AWS Open
-Data. Map tiles: OpenFreeMap and OpenMapTiles. Populations: Census 2011. Storm weather:
-Open-Meteo. Leaflet and MapLibre GL are used under their open-source licences.
+Data. Map tiles: OpenFreeMap and OpenMapTiles. Populations: Census 2011. Leaflet and MapLibre GL are used under their open-source licences.

@@ -105,6 +105,15 @@ def _upd(status, road=None, machine=None):
         ("नग्गर रोड खुली नहीं है", None),
         ("नग्गर रोड अभी तक नहीं खुली", None),
         ("", None),
+        # Transcribe can write नग्गर as नगर
+        ("नगर लिंक रोड खुल गई है", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        # hazard words report a block, unless the note says the road is open again
+        ("नग्गर रोड पर भूस्खलन हुआ है", _upd("BLOCKED", "E_BRIDGE_NAGGAR")),
+        ("सोलंग रोड पर हिमस्खलन", _upd("BLOCKED", "E_PALCHAN_SOLANG")),
+        ("मलबा हटा दिया, नग्गर रोड खुल गई", _upd("CLEARED", "E_BRIDGE_NAGGAR")),
+        # a tree that broke is not a machine breakdown
+        ("जेसीबी तीन के पास पेड़ टूट गया", None),
+        ("जेसीबी तीन टूट गई", _upd("MACHINE_BROKEN", machine="JCB-03")),
     ],
 )
 def test_match_update(transcript, expected):
@@ -187,3 +196,11 @@ def test_free_machine_opens_a_second_way_into_a_covered_pocket():
     assert [(a["machineId"], a["edgeId"]) for a in plan] == [("DOZER-01", "E_BRIDGE_NAGGAR")]
     # It claims only the villages it reaches first, not the whole pocket.
     assert plan[0]["marginalPopulation"] < 9280
+
+
+def test_manual_and_event_plan_ids_sort_by_time():
+    older_manual = ids.manual_plan_id(1_734_400_000_000)
+    newer_event = ids.plan_id_for_event(ids.new_event_id(1_734_400_000_001))
+    newer_manual = ids.manual_plan_id(1_734_400_000_002)
+    assert sorted([newer_manual, newer_event, older_manual]) == [older_manual, newer_event, newer_manual]
+    assert all(ids.valid_plan_id(p) for p in (older_manual, newer_event, newer_manual))

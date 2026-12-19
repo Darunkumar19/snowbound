@@ -511,7 +511,7 @@ function renderHeadlinePlan(p) {
 const STAMP_TEXT = {
   PENDING: "Awaiting approval", APPROVING: "Approving", REJECTING: "Rejecting", APPROVED: "Approved",
   REJECTED: "Rejected", SUPERSEDED: "Superseded", ESCALATED: "Timed out", NOTHING_TO_DO: "Nothing to do",
-  ALL_BUSY: "All machines busy",
+  ALL_BUSY: "All machines busy", COVERED: "Waiting",
 };
 const STATUS_NOTE = {
   SUPERSEDED: "A newer plan replaced this one.",
@@ -519,6 +519,7 @@ const STATUS_NOTE = {
   REJECTED: "Rejected. Machines keep their current work.",
   NOTHING_TO_DO: "No blocked road reconnects a village right now.",
   ALL_BUSY: "All machines are assigned; waiting for crew reports.",
+  COVERED: "Every cut-off village is behind a road a machine is already clearing, so the free machine waits for the next crew report.",
   ALL_OPEN: "All roads are open.",
 };
 
@@ -528,6 +529,7 @@ function planShownStatus(p) {
   if (p?.status !== "NOTHING_TO_DO" || !current) return p?.status;
   if (!(current.blockedEdges || []).length) return "ALL_OPEN";
   if (!(current.machines || []).some((m) => m.status === "FREE")) return "ALL_BUSY";
+  if ((current.cutOffVillages || []).length) return "COVERED";
   return "NOTHING_TO_DO";
 }
 
@@ -541,6 +543,56 @@ function crewButton(edgeId, cls) {
 }
 function crewReport(edgeId, button) {
   return act(() => api("POST", "/crew-report", { roadId: edgeId }), button, "Reporting...");
+}
+
+// ------------------------------------------------------------------ why this dispatch
+// Plain text from the numbers Engine A already used (plan item 12). No model writes it.
+function hospitalAfterOpening(edgeId) {
+  const e = graph.edgeById[edgeId];
+  if (!e) return null;
+  const blocked = new Set((current?.blockedEdges || []).filter((id) => id !== edgeId));
+  const adj = {};
+  for (const x of graph.edges) {
+    if (!x.isSpine && blocked.has(x.id)) continue;
+    (adj[x.u] ||= []).push(x.v);
+    (adj[x.v] ||= []).push(x.u);
+  }
+  const seen = new Set([e.u, e.v]);
+  const queue = [e.u, e.v];
+  while (queue.length) {
+    const n = queue.shift();
+    if (graph.nodeById[n]?.isHospital) return graph.nodeById[n];
+    for (const nb of adj[n] || []) if (!seen.has(nb)) { seen.add(nb); queue.push(nb); }
+  }
+  return null;
+}
+
+function explainAssignment(a) {
+  const lines = [];
+  const now = reconnectsNow(a);
+  const names = (a.reconnects || []).map((v) => graph.nodeById[v]?.name || v);
+  const hosp = names.length ? hospitalAfterOpening(a.edgeId) : null;
+  if (names.length) {
+    lines.push(`Opening it reconnects ${names.join(", ")} (${fmt(now)} people)${hosp ? ` to the hospital at ${hosp.name}` : ""}.`);
+  }
+  const w = a.why;
+  if (w) {
+    if (w.critical) lines.push("A village behind it is flagged critical (approximate flag), so its people count 1.5 times.");
+    if (w.competingRoads > 0) lines.push(`Chosen over ${w.competingRoads} other blocked road${w.competingRoads > 1 ? "s" : ""} by Engine A's score: people behind the road per hour of travel and clearing.`);
+    if (w.runnerUpMachine == null) {
+      lines.push(`${a.machineId} is the only free machine that can reach it.`);
+    } else {
+      const delay = (w.runnerUpStartMin || 0) - (a.etaStartMin || 0);
+      if (delay > 0) {
+        lines.push(`${a.machineId} can start in ${fmtMin(a.etaStartMin)}; the next free machine, ${w.runnerUpMachine}, would need ${fmtMin(w.runnerUpStartMin)}.`);
+        if (now > 0) lines.push(`Waiting for ${w.runnerUpMachine} would keep ${fmt(now)} people cut off about ${fmtMin(delay)} longer, roughly ${fmt((now * delay) / 60)} person-hours (estimate).`);
+      } else {
+        lines.push(`${w.runnerUpMachine} could start as soon; ${a.machineId} was picked, and ${w.runnerUpMachine} stays free for another road.`);
+      }
+    }
+    if (w.downstreamBlockedHours > 0) lines.push(`Beyond it, about ${w.downstreamBlockedHours.toFixed(1)} h of blocked road still needs clearing to reach everyone (estimate).`);
+  }
+  return lines;
 }
 
 function renderPlan(p) {
@@ -605,6 +657,23 @@ function renderPlan(p) {
     }
     tr.append(el("td", fmt(reconnectsNow(a)), "num"));
     t.tBodies[0].append(tr);
+    const lines = explainAssignment(a);
+    if (lines.length) {
+      tr.classList.add("has-why");
+      const wr = el("tr", undefined, "why-row");
+      const td = el("td");
+      td.colSpan = 5;
+      const d = el("details", undefined, "why");
+      d.append(el("summary", `Why ${a.machineId} goes here`));
+      const ul = el("ul");
+      lines.forEach((x) => ul.append(el("li", x)));
+      d.append(ul);
+      td.append(d);
+      wr.append(td);
+      wr.addEventListener("mouseenter", () => highlightRoad(a.edgeId, true));
+      wr.addEventListener("mouseleave", () => highlightRoad(a.edgeId, false));
+      t.tBodies[0].append(wr);
+    }
   }
   box.append(t);
   if (p.idleMachines?.length) box.append(el("p", `Idle: ${p.idleMachines.join(", ")} (nothing more to reconnect).`, "idle"));
@@ -727,7 +796,9 @@ function renderBench(b) {
   }
   box.append(t);
   const stalled = b.stalledStorms ? ` Stalled storms: ${Object.entries(b.stalledStorms).map(([k, v]) => `${k} ${v}`).join(", ")}.` : "";
-  box.append(el("p", `Means over ${n} test storms. k = ${b.k}, commit ${b.commit}.${stalled}`, "bench-meta"));
+  const meta = el("p", `Means over ${n} simulated test storms, not the live demo storm, so they differ from the plan estimate above.${stalled}`, "bench-meta");
+  meta.title = `Planner setting k = ${b.k}, benchmark commit ${b.commit}`;
+  box.append(meta);
 }
 
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip

@@ -119,7 +119,7 @@ EDGES = [
     ("E_SPINE_RAISON_KATRAIN", "N_RAISON", "N_KATRAIN", "Kullu-Manali highway (Raison-Katrain)", [], True, True),
     ("E_SPINE_KATRAIN_PATLIKUHAL", "N_KATRAIN", "N_PATLIKUHAL", "Kullu-Manali highway (Katrain-Patlikuhal)", [], True, True),
     ("E_SPINE_PATLIKUHAL_MANALI", "N_PATLIKUHAL", "N_MANALI", "Kullu-Manali highway (Patlikuhal-Manali)", [], True, True),
-    ("E_BRIDGE_NAGGAR", "N_PATLIKUHAL", "N_NAGGAR", "Naggar link road", ["Naggar road", "Patlikuhal Naggar road", "नग्गर लिंक रोड", "नग्गर रोड"], False, False),
+    ("E_BRIDGE_NAGGAR", "N_PATLIKUHAL", "N_NAGGAR", "Naggar link road", ["Naggar road", "Patlikuhal Naggar road", "नग्गर लिंक रोड", "नग्गर रोड", "नगर लिंक रोड", "नगर रोड"], False, False),
     ("E_NAGGAR_RUMSU", "N_NAGGAR", "N_RUMSU", "Naggar-Rumsu road", ["Rumsu road", "रुमसू रोड"], False, False),
     ("E_NAGGAR_JANAROAD", "N_NAGGAR", "N_J_JANA_ROAD", "Naggar-Jana road (lower part)", ["Jana road", "जाणा रोड"], False, False),
     ("E_RAISON_JANAROAD", "N_RAISON", "N_J_JANA_ROAD", "Raison left-bank road", ["Raison pul road", "left bank road", "रायसन पुल रोड"], False, True),

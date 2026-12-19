@@ -11,6 +11,7 @@ Every item carries expiresAt (TTL, 24 h).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -201,6 +202,54 @@ def take_voice_quota() -> bool:
             return False
         raise
     return True
+
+
+def client_key(source_ip: Optional[str]) -> Optional[str]:
+    """A per-day hash of the caller's IP, so the quota table never stores the address itself."""
+    if not source_ip:
+        return None
+    # IP_HASH_SALT is a secret (see the IpHashSalt parameter). Without it the bucket name is the
+    # only salt, which is not secret, so a local run still works but the hash is weaker.
+    secret = os.environ.get("IP_HASH_SALT") or os.environ.get("BUCKET_NAME", "")
+    salt = f"{secret}|{time.strftime('%Y-%m-%d', time.gmtime())}"
+    return hashlib.sha256(f"{salt}|{source_ip}".encode()).hexdigest()[:20]
+
+
+def _client_quota_key(client: str) -> dict:
+    return {"PK": f"QUOTA#voiceip#{client}", "SK": time.strftime("%Y-%m-%d", time.gmtime())}
+
+
+def take_client_quota(client: str) -> bool:
+    """Count one voice note against this caller's daily limit (VOICE_JOBS_PER_IP_PER_DAY).
+
+    So one script on one network cannot use up the stack-wide daily total while judges test.
+    """
+    limit = int(os.environ.get("VOICE_JOBS_PER_IP_PER_DAY", "50"))
+    try:
+        table().update_item(
+            Key=_client_quota_key(client),
+            UpdateExpression="ADD jobs :one SET expiresAt = :x",
+            ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
+            ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
+
+
+def refund_client_quota(client: str) -> None:
+    try:
+        table().update_item(
+            Key=_client_quota_key(client),
+            UpdateExpression="ADD jobs :minus",
+            ConditionExpression="jobs > :zero",
+            ExpressionAttributeValues={":minus": -1, ":zero": 0},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
 
 
 def refund_voice_quota() -> None:
@@ -498,60 +547,72 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
         return "SKIPPED"
     key = {"PK": pk(session_id), "SK": f"PLAN#{plan_id}"}
     if action == "APPLY":
-        state = get_state(session_id)
-        if state is None:
-            return "SKIPPED"
-        new_state = apply_plan(state, plan.get("assignments", []))
         ser = TypeSerializer()
-        try:
-            ddb_client().transact_write_items(
-                TransactItems=[
-                    {
-                        "Update": {
-                            "TableName": env("TABLE_NAME"),
-                            "Key": {k: ser.serialize(v) for k, v in key.items()},
-                            "UpdateExpression": "SET #s = :applied REMOVE taskToken",
-                            "ConditionExpression": "#s = :approving",
-                            "ExpressionAttributeNames": {"#s": "status"},
-                            "ExpressionAttributeValues": {
-                                ":applied": ser.serialize("APPROVED"),
-                                ":approving": ser.serialize("APPROVING"),
-                            },
-                        }
-                    },
-                    {
-                        "Update": {
-                            "TableName": env("TABLE_NAME"),
-                            "Key": {"PK": ser.serialize(pk(session_id)), "SK": ser.serialize("STATE")},
-                            "UpdateExpression": "SET machines = :m, updatedAt = :u",
-                            "ConditionExpression": "currentPlanId = :p",
-                            "ExpressionAttributeValues": {
-                                ":m": ser.serialize(to_ddb(new_state["machines"])),
-                                ":u": ser.serialize(now_ms()),
-                                ":p": ser.serialize(plan_id),
-                            },
-                        }
-                    },
-                ]
-            )
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] != "TransactionCanceledException":
-                raise
-            # No longer the current plan (superseded or reset while approving). Apply
-            # nothing, and never leave it stuck in APPROVING.
+        # Optimistic lock on STATE.updatedAt: a crew update (say JCB-03 broke down) written
+        # between our read and our write must not be overwritten by machines computed from
+        # the older state, or the broken machine would come back ASSIGNED. On a lost race,
+        # read again and recompute; apply_plan skips machines no longer FREE.
+        for _attempt in range(4):
+            state = get_state(session_id)
+            if state is None:
+                return "SKIPPED"
+            if state.get("currentPlanId") != plan_id:
+                break  # superseded or reset while approving
+            new_state = apply_plan(state, plan.get("assignments", []))
             try:
-                table().update_item(
-                    Key=key,
-                    UpdateExpression="SET #s = :sup REMOVE taskToken",
-                    ConditionExpression="#s = :approving",
-                    ExpressionAttributeNames={"#s": "status"},
-                    ExpressionAttributeValues={":sup": "SUPERSEDED", ":approving": "APPROVING"},
+                ddb_client().transact_write_items(
+                    TransactItems=[
+                        {
+                            "Update": {
+                                "TableName": env("TABLE_NAME"),
+                                "Key": {k: ser.serialize(v) for k, v in key.items()},
+                                "UpdateExpression": "SET #s = :applied REMOVE taskToken",
+                                "ConditionExpression": "#s = :approving",
+                                "ExpressionAttributeNames": {"#s": "status"},
+                                "ExpressionAttributeValues": {
+                                    ":applied": ser.serialize("APPROVED"),
+                                    ":approving": ser.serialize("APPROVING"),
+                                },
+                            }
+                        },
+                        {
+                            "Update": {
+                                "TableName": env("TABLE_NAME"),
+                                "Key": {"PK": ser.serialize(pk(session_id)), "SK": ser.serialize("STATE")},
+                                "UpdateExpression": "SET machines = :m, updatedAt = :u",
+                                "ConditionExpression": "currentPlanId = :p AND updatedAt = :old",
+                                "ExpressionAttributeValues": {
+                                    ":m": ser.serialize(to_ddb(new_state["machines"])),
+                                    ":u": ser.serialize(max(now_ms(), int(state["updatedAt"]) + 1)),
+                                    ":p": ser.serialize(plan_id),
+                                    ":old": ser.serialize(to_ddb(state["updatedAt"])),
+                                },
+                            }
+                        },
+                    ]
                 )
-            except ClientError as inner:
-                if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "TransactionCanceledException":
                     raise
-            return "SUPERSEDED"
-        return "APPROVED"
+                reasons = [r.get("Code") for r in exc.response.get("CancellationReasons", [])]
+                if reasons and reasons[0] == "ConditionalCheckFailed":
+                    return "SKIPPED"  # the plan is no longer APPROVING; someone else finished it
+                continue  # STATE changed under us (or the plan stopped being current): re-read
+            return "APPROVED"
+        # No longer the current plan (superseded or reset while approving), or STATE kept
+        # changing. Apply nothing, and never leave the plan stuck in APPROVING.
+        try:
+            table().update_item(
+                Key=key,
+                UpdateExpression="SET #s = :sup REMOVE taskToken",
+                ConditionExpression="#s = :approving",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":sup": "SUPERSEDED", ":approving": "APPROVING"},
+            )
+        except ClientError as inner:
+            if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        return "SUPERSEDED"
 
     target = {"REJECT": "REJECTED", "ESCALATE": "ESCALATED"}.get(action)
     if target is None:
@@ -571,12 +632,12 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
             return "SKIPPED"
         raise
     if action == "ESCALATE":
-        text = f"Plan {plan_id} was not approved in time. Escalated to the senior engineer."
+        text = "A clearing plan was not approved in time. Escalated to the senior engineer."
         put_note(session_id, "ESCALATED", text, planId=plan_id)
         topic = os.environ.get("ESCALATION_TOPIC_ARN")
         if topic:
             try:
-                sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=text)
+                sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=f"{text}\nPlan {plan_id}, session {session_id}.")
             except (ClientError, BotoCoreError):
                 # The NOTE is already written and the plan is ESCALATED; a failed mail must not
                 # make Step Functions retry a step that can no longer change anything.

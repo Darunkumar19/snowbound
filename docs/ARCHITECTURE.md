@@ -23,6 +23,8 @@ flowchart LR
   RP -->|PLAN# + StartExecution| SF{{Step Functions Standard<br/>wait for approval}}
   SF -->|APPROVE / REJECT / timeout| PO[Lambda: PlanOutcome]
   PO --> DDB
+  PO -->|timeout: escalation| SNS[Amazon SNS<br/>email alert]
+  API -->|POST /crew-report: EVENT#| DDB
   Core[[snowbound_core layer<br/>graph, simulator, 3 engines]] -.same code.- API
   Core -.-> EX
   Core -.-> RP
@@ -42,13 +44,26 @@ flowchart LR
 | Amazon Bedrock (optional, off by default) | With `Extractor=bedrock`, Nova Lite does the same classification instead; same validation. Not used in the demo: model access is not enabled on our account |
 | DynamoDB (+ Streams) | Per-session state, plans, events; a new event triggers a re-plan |
 | Step Functions (Standard) | Human approval: callback task, approve, reject, timeout |
+| Amazon SNS | Emails the senior engineer when a plan is not approved in time (`EscalationEmail`) |
+| Amazon Polly (tooling, not runtime) | Made the three synthetic Hindi sample notes (`scripts/make_polly_samples.sh`) |
 | SAM / CloudFormation | The whole stack is `backend/template.yaml` |
 | Amplify Hosting | Serves the dashboard |
 
 The optimizer (Engine A) is a heuristic that runs in Lambda; it is not an AWS service and
 not an optimal solver.
 
-## Status (18 Dec 2026)
+## Status (19 Dec 2026)
 
-Not deployed yet. The diagram shows the design in the template. Mark each box as verified
-only after `sam deploy` and a real run; the video must show the AWS console, not this page.
+Deployed as stack `snowbound` in `ap-south-1`, dashboard on Amplify Hosting. Checked on the
+live stack on 19 Dec:
+
+- Verified: GET /state, POST /plans, Step Functions approval (approve, and the 30 s timeout
+  ending ESCALATED), PlanOutcome applying a plan, and POST /crew-report writing an EVENT# that
+  DynamoDB Streams turns into a re-plan.
+- Not working yet: Amazon Transcribe. The account is on the AWS Free plan, where Transcribe
+  answers `SubscriptionRequiredException`; the voice path (S3, Transcribe, EventBridge,
+  ExtractStatus) needs the account upgraded to the Paid plan. [Re-check after the upgrade.]
+- SNS escalation email: topic deployed; alerts arrive only after the subscription email is
+  confirmed. [Confirm one arrives.]
+
+The video must show the AWS console, not this page.
