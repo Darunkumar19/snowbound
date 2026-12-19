@@ -101,7 +101,10 @@ def post_plans(sid: str, event: dict) -> dict:
 
 def post_upload_url(sid: str, event: dict) -> dict:
     body = _body(event)
-    content_type = (body.get("contentType") or "").split(";")[0].strip().lower()
+    raw_type = body.get("contentType")
+    if not isinstance(raw_type, str):
+        return respond(400, {"error": "contentType must be a string", "allowed": sorted(aws.MEDIA_FORMATS)})
+    content_type = raw_type.split(";")[0].strip().lower()
     if content_type not in aws.MEDIA_FORMATS:
         return respond(400, {"error": "unsupported audio type", "allowed": sorted(aws.MEDIA_FORMATS)})
     aws.get_or_create_state(sid)
@@ -115,7 +118,8 @@ def post_voice_update(sid: str, event: dict) -> dict:
     if len(pending_voice_jobs(state, aws.now_ms())) >= aws.MAX_PENDING_VOICE_JOBS:
         return respond(429, {"error": "wait for the voice notes already being read"})
     if body.get("source") == "sample":
-        sample = SAMPLES.get(body.get("sample"))
+        name = body.get("sample")
+        sample = SAMPLES.get(name) if isinstance(name, str) else None
         if sample is None:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
