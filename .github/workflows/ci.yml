@@ -1,0 +1,72 @@
+# Pull request checks for Snowbound.
+# Patterns borrowed from public workflows: the Ubuntu + Windows matrix from
+# aws/aws-sam-cli (build.yml) and boto/boto3 (run-tests.yml), concurrency and
+# persist-credentials from pallets/flask (tests.yaml). No AWS credentials are
+# used: every job runs offline against the repo.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: pytest / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # same as the Lambda runtime
+      - name: Install test dependencies
+        # moto makes the AWS flow tests run instead of skip (see CLAUDE.md).
+        run: python -m pip install pytest moto boto3
+      - name: Run pytest (includes the frozen contract tests)
+        run: python -m pytest
+
+  lint:
+    name: ruff + cfn-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ruff cfn-lint
+      - name: Ruff (syntax errors and undefined names only)
+        run: ruff check --isolated --select E9,F --output-format=github .
+      - name: cfn-lint on the SAM template
+        # cfn-lint understands the AWS::Serverless transform, so this catches
+        # template mistakes before anyone runs sam deploy.
+        run: cfn-lint backend/template.yaml
+      - name: JavaScript syntax check
+        run: for f in frontend/*.js; do node --check "$f"; done
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Free for repos owned by a personal account (no GITLEAKS_LICENSE needed).
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
