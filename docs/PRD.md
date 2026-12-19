@@ -74,14 +74,14 @@ A survey-office field map: map fills the screen, paper and slate tones, muted Op
 
 **Product metrics (measured in simulation).** Two metrics per storm, per engine: person-hours cut off (population of cut-off villages integrated over time), and hours until no village is cut off. A village is cut off only if it has no open road path to any hospital.
 
-Current result on the real OSM graph, 100 test storms (seeds 1000 to 1099), `k` = 0.2 tuned on seeds 0 to 49 only. Source: `benchmark_results.json` at commit 8d260d9 on open PR 4 / PR 7, not yet merged; re-copy after the final run.
+Current result on the real OSM graph, 100 test storms (seeds 1000 to 1099), `k` = 0.2 tuned on seeds 0 to 49 only. Source: `snowbound_core/data/benchmark_results.json` (run after the second-front change); re-copy after any later run.
 
 | Metric | Against | Engine A mean | Baseline mean | Win / tie / loss (of 100) |
 | --- | --- | --- | --- | --- |
-| Person-hours cut off | Nearest-first (B) | 116,122 | 130,296 | 86 / 4 / 10 |
-| Person-hours cut off | Biggest-village-first (C) | 116,122 | 122,802 | 69 / 16 / 15 |
-| Hours to access restored | Nearest-first (B) | 13.7 h | 14.0 h | 33 / 43 / 24 |
-| Hours to access restored | Biggest-village-first (C) | 13.7 h | 13.9 h | 22 / 64 / 14 |
+| Person-hours cut off | Nearest-first (B) | 115,441 | 128,353 | 86 / 3 / 11 |
+| Person-hours cut off | Biggest-village-first (C) | 115,441 | 121,427 | 67 / 15 / 18 |
+| Hours to access restored | Nearest-first (B) | 13.6 h | 14.0 h | 36 / 41 / 23 |
+| Hours to access restored | Biggest-village-first (C) | 13.6 h | 13.8 h | 22 / 63 / 15 |
 
 The honest story: Engine A clearly reduces person-hours cut off, but is roughly level with both baselines on time until all access is restored. Say both.
 
