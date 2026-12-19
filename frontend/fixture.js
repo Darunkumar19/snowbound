@@ -112,6 +112,20 @@
           s.plan.decidedAt = Date.now() + 1500;
           return reply(202, { planId: s.plan.planId, status: s.plan.status });
         }
+        case "POST /crew-report": {
+          // Opens the road and frees its machine, as the real API does. Fixture plans are
+          // precomputed, so no re-plan follows here; the live API re-plans through Streams.
+          advance();
+          const m = s.base.machines.find((x) => x.status === "ASSIGNED" && x.edgeId === body.roadId);
+          if (!m || !s.base.blockedEdges.includes(body.roadId)) return reply(409, { error: "no machine is clearing this road right now" });
+          s.base = clone(s.base);
+          s.base.blockedEdges = s.base.blockedEdges.filter((e) => e !== body.roadId);
+          const mm = s.base.machines.find((x) => x.id === m.id);
+          mm.status = "FREE"; mm.edgeId = null;
+          const id = `${Date.now()}-fixtur`;
+          s.events.unshift({ eventId: id, ts: iso(Date.now()), roadId: body.roadId, machineId: m.id, status: "CLEARED", transcriptHi: null });
+          return reply(202, { eventId: id, roadId: body.roadId, machineId: m.id });
+        }
         case "POST /upload-url":
           return reply(200, { url: "fixture", fields: {}, eventId: `${Date.now()}-fixtur`, key: "fixture" });
         case "POST /voice-update": {

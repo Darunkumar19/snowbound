@@ -56,7 +56,7 @@
       <!-- Overlay grid: each control owns one cell, so controls cannot overlap at any width. -->
       <div class="hud">
         <div class="hud-title">
-          <p class="map-sub">OpenStreetMap roads, Kullu valley, Himachal Pradesh</p>
+          <p class="map-sub">OpenStreetMap roads, Kullu valley, Himachal Pradesh <span class="map-hint">· click a road or village for details</span></p>
           <p class="map-loading" id="map-loading">Loading road graph&hellip;</p>
         </div>
 
@@ -64,13 +64,13 @@
           <summary>Legend</summary>
           <ul>
             <li><span class="sw sw-blocked"></span>Blocked road</li>
-            <li><span class="sw sw-assigned"></span>Machine assigned</li>
+            <li><span class="dot dot-cut"></span>Cut off from hospital</li>
+            <li><span class="sw sw-assigned"></span>Being cleared</li>
+            <li><span class="dot dot-ok"></span>Can reach hospital</li>
             <li><span class="sw sw-open"></span>Open road</li>
-            <li><span class="dot dot-cut"></span>Village cut off from hospital</li>
-            <li><span class="dot dot-ok"></span>Connected village</li>
             <li><span class="dot dot-hosp">+</span>Hospital</li>
-            <li><span class="dot dot-depot"></span>Depot</li>
             <li><span class="dot dot-machine"></span>Machine</li>
+            <li><span class="dot dot-depot"></span>Depot</li>
           </ul>
         </details>
 
@@ -132,8 +132,8 @@
             </div>
           </div>
           <label class="toggle small">
-            <input type="checkbox" id="demo-timeout" checked>
-            <span>Demo approval window of 30 s <span class="muted">(off: 15 min)</span></span>
+            <input type="checkbox" id="demo-timeout">
+            <span>Fast demo: 30 s to approve <span class="muted">(default 15 min)</span></span>
           </label>
         </section>
 
