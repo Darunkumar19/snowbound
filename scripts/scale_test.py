@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 from snowbound_core.benchmark import compare  # noqa: E402
 from snowbound_core.engines import DEFAULT_K, ENGINE_NAMES, ENGINES, assign  # noqa: E402
 from snowbound_core.graph import Graph, load_graph  # noqa: E402
+from snowbound_core.reach import cut_off_villages  # noqa: E402
 from snowbound_core.simulator import DEFAULT_RULES, generate_storm, simulate  # noqa: E402
 
 LABEL = "SYNTHETIC: invented graph and simulated storms, not real roads, not the Kullu benchmark"
@@ -144,20 +145,91 @@ def _timed_initial_plan(graph: Graph, storm, engine: str) -> float:
     return time.perf_counter() - t0
 
 
-def run_scale_test(raw: dict, storms: int, first_seed: int = STORM_SEED_START) -> dict:
+DISTURB_WINDOW_H = 24.0
+SWEEP_PROBABILITIES = (0.2, 0.35, 0.45, 0.6)
+
+
+def disturbances(graph: Graph, seed: int, breakdowns: int = 3, reblocks: int = 10) -> list:
+    """Seeded extra events layered on a storm: machine breakdowns and cleared roads that re-block.
+
+    SYNTHETIC scenario, not part of the Kullu benchmark. Times fall in the first 24 hours.
+    A re-block only takes effect if that road has been cleared by then.
+    """
+    rng = random.Random(seed * 7919 + 1)
+    events = []
+    for mid in rng.sample(sorted(graph.machines), min(breakdowns, len(graph.machines))):
+        events.append((round(rng.uniform(0.5, DISTURB_WINDOW_H), 2), "break", mid, round(rng.uniform(4, 12), 2)))
+    for eid in rng.sample(graph.link_edge_ids, min(reblocks, len(graph.link_edge_ids))):
+        events.append((round(rng.uniform(2, DISTURB_WINDOW_H), 2), "reblock", eid, 0.0))
+    return sorted(events)
+
+
+def simulate_disturbed(graph: Graph, storm, engine: str, events: list, *, k: float = DEFAULT_K,
+                       max_steps: int = 20_000) -> float:
+    """Like snowbound_core.simulator.simulate, plus breakdowns and re-blocks. Returns person-hours (inf if stalled).
+
+    Uses the unchanged ``assign``. A machine that breaks drops its job (the road stays blocked),
+    is not planned with until repaired, and then rejoins where it stopped.
+    """
+    pos = {m.id: m.start_node for m in graph.machines.values()}
+    blocked = set(storm.blocked)
+    jobs: dict = {}  # machine -> (edge, finish, destination)
+    down: dict = {}  # machine -> time it is repaired
+    pending = list(events)
+    t = 0.0
+    person_hours = 0.0
+    for _ in range(max_steps):
+        cut = cut_off_villages(graph, blocked)
+        if not cut:
+            return person_hours
+        free = {m: n for m, n in pos.items() if m not in jobs and m not in down}
+        if free:
+            for a in assign(graph, engine, blocked=blocked, clear_h=storm.clear_h, free_machines=free,
+                            active_positions=[n for m, n in pos.items() if m not in down],
+                            in_progress=[j[0] for j in jobs.values()], k=k):
+                jobs[a.machine_id] = (a.edge_id, t + a.travel_h + a.clear_h, a.to_node)
+        times = [j[1] for j in jobs.values()] + list(down.values()) + [e[0] for e in pending]
+        if not times:
+            return math.inf
+        t_next = min(times)
+        person_hours += sum(graph.nodes[v].population for v in cut) * (t_next - t)
+        t = t_next
+        for mid, (eid, finish, dest) in sorted(jobs.items()):
+            if finish <= t:
+                blocked.discard(eid)
+                pos[mid] = dest
+                del jobs[mid]
+        for mid in [m for m, back in down.items() if back <= t]:
+            del down[mid]
+        while pending and pending[0][0] <= t:
+            _, kind, target, repair_h = pending.pop(0)
+            if kind == "break":
+                jobs.pop(target, None)
+                down[target] = t + repair_h
+            elif target not in blocked:  # re-block a road that is open (cleared)
+                blocked.add(target)
+    return math.inf
+
+
+def run_scale_test(raw: dict, storms: int, first_seed: int = STORM_SEED_START, rules=None,
+                   disturbed: bool = False) -> dict:
     graph = load_graph(raw)
     seeds = list(range(first_seed, first_seed + storms))
     ph = {e: [] for e in ENGINES}
     plan_s = {e: [] for e in ENGINES}
     sim_s = {e: [] for e in ENGINES}
     for seed in seeds:
-        storm = generate_storm(graph, seed)
+        storm = generate_storm(graph, seed, rules)
+        events = disturbances(graph, seed) if disturbed else None
         for e in ENGINES:
             plan_s[e].append(_timed_initial_plan(graph, storm, e))
             t0 = time.perf_counter()
-            r = simulate(graph, storm, e, record_frames=False)
+            if disturbed:
+                ph[e].append(simulate_disturbed(graph, storm, e, events))
+            else:
+                r = simulate(graph, storm, e, record_frames=False)
+                ph[e].append(math.inf if r.stalled else r.person_hours)
             sim_s[e].append(time.perf_counter() - t0)
-            ph[e].append(math.inf if r.stalled else r.person_hours)
     out = {
         "synthetic": True,
         "label": LABEL,
@@ -167,7 +239,8 @@ def run_scale_test(raw: dict, storms: int, first_seed: int = STORM_SEED_START) -
             "hospitals": sum(1 for n in graph.nodes.values() if n.is_hospital),
             "machines": len(graph.machines),
         },
-        "storms": storms, "stormSeeds": [seeds[0], seeds[-1]], "closureRules": DEFAULT_RULES, "k": DEFAULT_K,
+        "storms": storms, "stormSeeds": [seeds[0], seeds[-1]], "closureRules": {**DEFAULT_RULES, **(rules or {})}, "k": DEFAULT_K,
+        "scenario": "breakdowns and re-blocks" if disturbed else "storm only",
         "engines": {},
     }
     for e in ENGINES:
@@ -182,6 +255,15 @@ def run_scale_test(raw: dict, storms: int, first_seed: int = STORM_SEED_START) -
         }
     out["AversusBaselines"] = {
         f"vs{b}": {k: v for k, v in compare(seeds, ph["A"], ph[b]).items() if k != "losingSeeds"}
+        for b in ("B", "C")
+    }
+    # Storms where every engine finished, so means are comparable even when some runs stalled.
+    done = [i for i in range(len(seeds)) if all(math.isfinite(ph[e][i]) for e in ENGINES)]
+    pv = {e: [ph[e][i] for i in done] for e in ENGINES}
+    out["pairedCompletedStorms"] = len(done)
+    out["pairedMeans"] = {e: (round(fmean(pv[e]), 1) if done else None) for e in ENGINES}
+    out["pairedAversusBaselines"] = {
+        f"vs{b}": {k: v for k, v in compare([seeds[i] for i in done], pv["A"], pv[b]).items() if k != "losingSeeds"}
         for b in ("B", "C")
     }
     return out
@@ -208,6 +290,55 @@ def print_report(res: dict) -> None:
     print("Synthetic results only. The real Kullu benchmark is unchanged and is the only benchmark to quote.")
 
 
+def _row(res: dict) -> dict:
+    """Summary on the storms every engine finished; stalls are counted separately."""
+    a, b, c = (res["pairedMeans"][e] for e in ENGINES)
+    vb, vc = res["pairedAversusBaselines"]["vsB"], res["pairedAversusBaselines"]["vsC"]
+    return {"completedByAll": res["pairedCompletedStorms"], "storms": res["storms"],
+            "stalledA": res["engines"]["A"]["stalledStorms"], "stalledB": res["engines"]["B"]["stalledStorms"],
+            "stalledC": res["engines"]["C"]["stalledStorms"], "meanA": a, "meanB": b, "meanC": c,
+            "winsVsB": vb["winRate"], "tiesVsB": vb["tieRate"], "lossesVsB": vb["lossRate"],
+            "winsVsC": vc["winRate"], "tiesVsC": vc["tieRate"], "lossesVsC": vc["lossRate"]}
+
+
+def run_extended(graph_seed: int = GRAPH_SEED, storms: int = 30, sweep_graph_seeds=(1, 2, 3, 4, 5), seed_storms: int = 20) -> dict:
+    """Scenario, closure-probability sweep and several-graph runs. All SYNTHETIC."""
+    raw = generate_graph(graph_seed)
+    out = {"label": LABEL, "synthetic": True}
+    out["breakdownsAndReblocks"] = _row(run_scale_test(raw, storms, disturbed=True))
+    out["closureProbabilitySweep"] = {
+        str(p): _row(run_scale_test(raw, storms, rules={"blockProbability": p})) for p in SWEEP_PROBABILITIES
+    }
+    out["otherGraphSeeds"] = {
+        str(gs): _row(run_scale_test(generate_graph(gs), seed_storms)) for gs in sweep_graph_seeds
+    }
+    out["storms"] = {"breakdownsAndReblocks": storms, "sweepPerProbability": storms, "perOtherGraph": seed_storms}
+    return out
+
+
+def print_extended(ext: dict) -> None:
+    print(f"\n*** {ext['label']} ***")
+    def show(title: str, rows: dict) -> None:
+        print(f"\n{title}")
+        print(f"{'':<10}{'done/all':>9}{'stalled A/B/C':>15}{'mean A':>11}{'mean B':>11}{'mean C':>11}"
+              f"  A vs B win/tie/loss  A vs C win/tie/loss")
+        for name, r in rows.items():
+            print(f"{name:<10}{str(r['completedByAll']) + '/' + str(r['storms']):>9}"
+                  f"{'%d/%d/%d' % (r['stalledA'], r['stalledB'], r['stalledC']):>15}"
+                  f"{r['meanA']:>11.0f}{r['meanB']:>11.0f}{r['meanC']:>11.0f}"
+                  f"  {r['winsVsB']:>7.0%}/{r['tiesVsB']:.0%}/{r['lossesVsB']:.0%}"
+                  f"{r['winsVsC']:>11.0%}/{r['tiesVsC']:.0%}/{r['lossesVsC']:.0%}")
+    show("Breakdowns (3 machines, 4-12 h each) and re-blocks (10 roads), same storms (person-hours):",
+         {"scenario": ext["breakdownsAndReblocks"]})
+    show("Closure-probability sweep (default is 0.45):", ext["closureProbabilitySweep"])
+    show("Other synthetic graph seeds (each graph is a different invented layout):", ext["otherGraphSeeds"])
+    print("\nMeans are person-hours over storms that every engine finished. A stalled run (inf) is counted, not hidden:")
+    print("with re-blocks, a machine can be trapped in a pocket behind a re-blocked road. In the one stalled storm traced,")
+    print("every cut-off village sat in a pocket counted as machine-reachable because of that machine, so the shared")
+    print("assignment loop found no frontier road to clear. All three engines stall; the cause is not checked beyond that storm.")
+    print("Measured in simulation on invented graphs; k is the frozen Kullu value. Not real-road results.")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--storms", type=int, default=50)
@@ -215,12 +346,17 @@ def main() -> int:
     ap.add_argument("--villages", type=int, default=150)
     ap.add_argument("--junctions", type=int, default=60)
     ap.add_argument("--machines", type=int, default=12)
+    ap.add_argument("--extended", action="store_true",
+                    help="also run breakdowns/re-blocks, a closure-probability sweep and other graph seeds (about 2 minutes)")
     ap.add_argument("--json", help="also write the result to this file")
     args = ap.parse_args()
 
     raw = generate_graph(args.graph_seed, villages=args.villages, junctions=args.junctions, machines=args.machines)
     res = run_scale_test(raw, args.storms)
     print_report(res)
+    if args.extended:
+        res["extended"] = run_extended(args.graph_seed)
+        print_extended(res["extended"])
     if args.json:
         Path(args.json).write_text(json.dumps(res, indent=2), encoding="utf-8")
     return 0

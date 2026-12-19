@@ -33,3 +33,15 @@ def test_planner_finishes_on_the_synthetic_graph():
         row = res["engines"][engine]
         assert row["stalledStorms"] == 0
         assert row["meanPersonHoursCutOff"] is not None and math.isfinite(row["meanPersonHoursCutOff"])
+
+
+def test_disturbed_sim_matches_plain_sim_without_events_and_is_deterministic():
+    from snowbound_core.simulator import generate_storm, simulate
+
+    graph = load_graph(scale_test.generate_graph(7))
+    storm = generate_storm(graph, 5000)
+    plain = simulate(graph, storm, "A", record_frames=False).person_hours
+    assert scale_test.simulate_disturbed(graph, storm, "A", []) == plain
+    events = scale_test.disturbances(graph, 5000)
+    assert events == scale_test.disturbances(graph, 5000)
+    assert scale_test.simulate_disturbed(graph, storm, "A", events) == scale_test.simulate_disturbed(graph, storm, "A", events)
