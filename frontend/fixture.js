@@ -123,7 +123,7 @@
           const mm = s.base.machines.find((x) => x.id === m.id);
           mm.status = "FREE"; mm.edgeId = null;
           const id = `${Date.now()}-fixtur`;
-          s.events.unshift({ eventId: id, ts: iso(Date.now()), roadId: body.roadId, machineId: m.id, status: "CLEARED", transcriptHi: null });
+          s.events.unshift({ eventId: id, ts: iso(Date.now()), roadId: body.roadId, machineId: m.id, status: "CLEARED", transcriptHi: null, source: "dashboard" });
           return reply(202, { eventId: id, roadId: body.roadId, machineId: m.id });
         }
         case "POST /upload-url":
