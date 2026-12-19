@@ -11,7 +11,7 @@ by `backend/functions/api/app.py`.
 | `unclear.webm` | "हां भाई, ऊपर वाली रोड पे काम चल रहा है।" | `UNCLEAR` note, no re-plan |
 
 Why these words: `नग्गर लिंक रोड` and `जेसीबी तीन` are exactly the Devanagari aliases in
-`kullu_valley_graph.json`, so the Bedrock prompt can match them. The unclear clip names no
+`kullu_valley_graph.json`, so the rule matcher can find them. The unclear clip names no
 road and no machine on purpose, so the pipeline must show that it refuses to guess.
 
 ## Before you record

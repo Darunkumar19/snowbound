@@ -48,12 +48,14 @@ def test_state_matches_contract():
     state = initial_state(g, NOW)
     note = {"SK": "NOTE#x", "kind": "UNCLEAR", "message": "could not understand", "createdAt": NOW, "transcriptHi": "..."}
     event = {"SK": "EVENT#1734400000000-a1b2c3", "createdAt": NOW,
-             "update": {"status": "CLEARED", "road_id": "E_BRIDGE_NAGGAR", "machine_id": None}}
+             "update": {"status": "CLEARED", "road_id": "E_BRIDGE_NAGGAR", "machine_id": None,
+                        "transcript": "naggar wala pul khul gaya"}}
     body = state_view(g, SID, state, NOW, _plan_item(), [note], [event], None)
     assert not _missing(example, body)
     assert not _missing(example["machines"][0], body["machines"][0])
     assert not _missing(example["notes"][0], body["notes"][0])
     assert not _missing(example["events"][0], body["events"][0])
+    assert body["events"][0]["transcriptHi"] == "naggar wala pul khul gaya"
     assert body["cutOffVillages"] and body["currentPlan"]["planId"]
     json.dumps(body)  # serialisable
 

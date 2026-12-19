@@ -146,6 +146,66 @@ def test_bedrock_failure_writes_note_and_clears_pending_job(env):
     assert extract.handler(event, None) == {"skipped": "duplicate"}
 
 
+
+def test_extract_update_uses_rules_unless_bedrock_is_switched_on(monkeypatch):
+    monkeypatch.delenv("EXTRACTOR", raising=False)
+    with mock.patch.object(aws, "bedrock", side_effect=AssertionError("Bedrock must not be called")):
+        assert aws.extract_update("नग्गर रोड खुल गई") == {
+            "status": "CLEARED", "road_id": "E_BRIDGE_NAGGAR", "machine_id": None}
+
+
+
+def test_rule_extraction_end_to_end_writes_event_and_unblocks_road(env):
+    """Transcribe COMPLETED -> rule matcher -> EVENT# + STATE in one transaction."""
+    state = aws.get_or_create_state(SID)
+    assert "E_BRIDGE_NAGGAR" in state["blockedEdges"]  # the demo storm (samples/README.md)
+    event_id = ids.new_event_id()
+    aws.add_pending_job(SID, event_id)
+    extract = _load_extract()
+    event = {"detail": {"TranscriptionJobName": ids.job_name(SID, event_id), "TranscriptionJobStatus": "COMPLETED"}}
+    with mock.patch.object(aws, "read_transcript", return_value="नग्गर लिंक रोड खुल गई है"):
+        assert extract.handler(event, None) == {"event": "OK"}
+    state = aws.get_state(SID)
+    assert "E_BRIDGE_NAGGAR" not in state["blockedEdges"]
+    assert event_id not in (state.get("pendingVoiceJobs") or {})
+    assert aws.latest_items(SID, "EVENT#")[0]["update"]["status"] == "CLEARED"
+
+
+def test_unclear_transcript_becomes_note_not_event(env):
+    aws.get_or_create_state(SID)
+    event_id = ids.new_event_id()
+    extract = _load_extract()
+    event = {"detail": {"TranscriptionJobName": ids.job_name(SID, event_id), "TranscriptionJobStatus": "COMPLETED"}}
+    with mock.patch.object(aws, "read_transcript", return_value="हां भाई, ऊपर वाली रोड पे काम चल रहा है"):
+        assert extract.handler(event, None) == {"note": "UNCLEAR"}
+    assert aws.latest_items(SID, "EVENT#") == []
+
+
+def test_voice_quota_stops_at_the_daily_limit(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_DAY", "2")
+    assert [aws.take_voice_quota() for _ in range(3)] == [True, True, False]
+
+
+def test_failed_transcribe_start_gives_the_quota_slot_back(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_DAY", "1")
+    assert aws.take_voice_quota()
+    aws.refund_voice_quota()
+    assert aws.take_voice_quota() and not aws.take_voice_quota()
+
+
+def test_voice_update_refuses_when_session_has_too_many_jobs_in_flight(env):
+    spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    aws.get_or_create_state(SID)
+    for _ in range(aws.MAX_PENDING_VOICE_JOBS):
+        aws.add_pending_job(SID, ids.new_event_id())
+    event = {"routeKey": "POST /voice-update", "headers": {"x-session-id": SID},
+             "body": json.dumps({"source": "sample", "sample": "cleared"})}
+    resp = api.handler(event, None)
+    assert resp["statusCode"] == 429 and "error" in json.loads(resp["body"])
+
+
 # ------------------------------------------------------------------ APPLY (plan item 10)
 
 

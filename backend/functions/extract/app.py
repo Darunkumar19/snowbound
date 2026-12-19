@@ -1,4 +1,4 @@
-"""EventBridge (Transcribe job COMPLETED/FAILED) -> Bedrock extraction -> EVENT# or NOTE#."""
+"""EventBridge (Transcribe job COMPLETED/FAILED) -> extraction (rules, or Bedrock) -> EVENT# or NOTE#."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def handler(event, context):
         transcript = aws.read_transcript(sid, event_id)
         update = aws.extract_update(transcript) if transcript else None
     except (ClientError, BotoCoreError):
-        # Bedrock throttle/timeout or a missing transcript: tell the UI now instead of
+        # S3 or Bedrock throttle/timeout, or a missing transcript: tell the UI now instead of
         # leaving "transcribing" on screen until the pending job ages out. The NOTE
         # also marks the event as processed, so EventBridge retries stop here.
         log.exception("could not read or extract %s", job)

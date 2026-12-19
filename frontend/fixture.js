@@ -11,7 +11,7 @@
   const load = async () => (data ||= await (await fetch("fixtures/demo.json")).json());
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const iso = (ms) => new Date(ms).toISOString();
-  const VOICE_MS = 7000; // the real Transcribe + Bedrock path takes 20-30 s
+  const VOICE_MS = 7000; // the real Transcribe + extract path takes 20-30 s
   let s = null;
 
   function reset() {
