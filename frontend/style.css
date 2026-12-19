@@ -430,6 +430,12 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 .crew-clear { margin-top: 6px; padding: 5px 8px; font-size: 12px; box-shadow: none; border-color: var(--emerald-line); color: var(--emerald-ink); background: var(--emerald-tint); }
 .crew-clear:hover:not(:disabled) { background: var(--emerald-tint); border-color: var(--emerald); }
 .machines .crew-clear { margin-top: 0; }
+.assign-table tr.has-why td { border-bottom: 0; padding-bottom: 2px; }
+.assign-table tr.why-row td { padding-top: 0; }
+.why { font-size: 12px; color: var(--ink-2); }
+.why summary { cursor: pointer; color: var(--steel); font-weight: 500; width: fit-content; }
+.why ul { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 3px; }
+.why li { line-height: 1.4; }
 .done-tag { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--emerald-ink); }
 .stamp.ALL_BUSY { background: var(--steel-tint); border-color: var(--steel-line); color: var(--steel-ink); }
 .stamp.ALL_OPEN { background: var(--emerald-tint); border-color: var(--emerald-line); color: var(--emerald-ink); }

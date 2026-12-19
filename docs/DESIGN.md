@@ -108,7 +108,7 @@ Small inline banners at the top of the panel: "Busy, retrying" on HTTP 429 (back
 - "OpenStreetMap road segments" on the map, plus map attribution: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors (ODbL).
 - "est." or "estimated" next to every ETA and every plan total.
 - "100 simulated storms on this graph with these closure rules" on the benchmark card.
-- Footer: OpenStreetMap (ODbL), Census 2011 (approximate populations), Open-Meteo, the AI tools in [AI_TOOLS.md](../AI_TOOLS.md), and "Not an official tool. A human approves every plan."
+- Footer: OpenStreetMap (ODbL), Census 2011 (approximate populations), the AI tools in [AI_TOOLS.md](../AI_TOOLS.md), and "Not an official tool. A human approves every plan."
 - While the graph is placeholder data, a "Placeholder graph" tag shows next to the storm badge.
 
 ## 5. Build notes

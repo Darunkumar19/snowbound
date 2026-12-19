@@ -61,9 +61,10 @@ class Assignment:
     reconnects: tuple
     marginal_population: int
     score: float
+    why: "dict | None" = None
 
     def to_contract(self) -> dict:
-        return {
+        out = {
             "machineId": self.machine_id,
             "edgeId": self.edge_id,
             "fromNode": self.from_node,
@@ -74,6 +75,9 @@ class Assignment:
             "marginalPopulation": self.marginal_population,
             "score": round(self.score, 3),
         }
+        if self.why is not None:
+            out["why"] = self.why  # extra field; contracts/plan.example.json is unchanged
+        return out
 
 
 def frontier_edges(graph: Graph, blocked: Iterable[str], R: set, exclude: Iterable[str] = ()) -> list:
@@ -324,6 +328,16 @@ def assign(
             break
         candidates.sort(key=lambda c: c[:4])
         neg_s, t, mid, eid, inside, outside, region, clear = candidates[0]
+        # The facts behind the choice, for the dashboard's "why" text. All come from the
+        # numbers the score already used; nothing here changes the choice.
+        others = sorted((c[1], c[2]) for c in candidates if c[3] == eid and c[2] != mid)
+        why = {
+            "critical": region.critical,
+            "downstreamBlockedHours": round(region.t_down, 2),
+            "runnerUpMachine": others[0][1] if others else None,
+            "runnerUpStartMin": round(others[0][0] * 60) if others else None,
+            "competingRoads": len({c[3] for c in candidates}) - 1,
+        }
         out.append(
             Assignment(
                 machine_id=mid,
@@ -335,6 +349,7 @@ def assign(
                 reconnects=reconnected_villages(graph, outside, R=R, H=H, blocked=blocked),
                 marginal_population=region.population,
                 score=-neg_s,
+                why=why,
             )
         )
         del free[mid]

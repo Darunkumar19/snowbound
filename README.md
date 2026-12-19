@@ -14,7 +14,7 @@ Built for WeMakeDevs x AWS Winter Hacks 2026 by team Ascend. Work started on 17 
 6. Results are "measured in simulation", never "proven" or "guaranteed".
 7. No engineer or department uses or endorses this.
 8. ETAs in the live demo are estimates from the plan, not tracked progress.
-9. Credits: OpenStreetMap contributors (ODbL, road data read through the Overture Maps Foundation extract on AWS Open Data), Census of India 2011, Open-Meteo. AI tools used are listed in [AI_TOOLS.md](AI_TOOLS.md).
+9. Credits: OpenStreetMap contributors (ODbL, road data read through the Overture Maps Foundation extract on AWS Open Data), Census of India 2011. AI tools used are listed in [AI_TOOLS.md](AI_TOOLS.md).
 
 ## Repository layout
 
@@ -108,7 +108,7 @@ sam deploy --guided --region ap-south-1 --stack-name snowbound \
   --parameter-overrides AllowedOrigin=*
 # Optional: Extractor=bedrock BedrockModelId=apac.amazon.nova-lite-v1:0 to classify with Bedrock instead of the rule matcher
 cd ..
-scripts/upload_samples.sh snowbound   # after recording samples/*.webm
+scripts/upload_samples.sh snowbound   # after recording samples/*.mp3
 scripts/sync_frontend.sh snowbound    # writes frontend/config.js + frontend/graph.json
 ```
 
@@ -116,7 +116,11 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
 `AllowedOrigin=<the Amplify URL>`. If the first deploy rejects the per-route throttling
 (`RouteSettings`), comment that block out, deploy, then restore it and deploy again.
 
-## Skeleton status
+## Status
+
+Deployed in `ap-south-1` (stack `snowbound`, dashboard on Amplify). Planning, approval,
+timeout escalation and crew reports work on the live stack. The voice path needs Amazon
+Transcribe, which the account cannot use while it is on the AWS Free plan; see the checks below.
 
 - `snowbound_core/data/kullu_valley_graph.json` is the real graph (see "Graph data" below).
 - Pick the demo storm with `--find-demo` (tuning seeds only). The sample clips must name
@@ -147,11 +151,11 @@ Fill these in after running each check. Facts marked "docs" were read from AWS d
 
 | Check | Expected (docs) | Result in our account | Checked by / date |
 |---|---|---|---|
-| Zero spend budget emailing the team | n/a | _todo_ | |
+| Zero spend budget emailing the team | n/a | "My Zero-Spend Budget" exists ($1). [Confirm it emails the team.] | Claude, 19 Dec |
 | Bedrock: Amazon Nova Lite in Mumbai (optional) | Not in-region. Use the APAC inference profile `apac.amazon.nova-lite-v1:0` | Blocked: "Operation not allowed" in the playground, so the demo uses the rule matcher | Deepak, 18 Dec |
 | Bedrock: Nova 2 Lite in Mumbai (optional) | Only via global profile `global.amazon.nova-2-lite-v1:0` | _todo_ | |
 | Bedrock: Hindi test prompt reply quality | n/a | _todo_ | |
-| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | _todo: finished?_ | |
+| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | Blocked: `SubscriptionRequiredException`. The account is on the AWS Free plan; upgrade to the Paid plan | Claude, 19 Dec |
 | Transcribe spelling of "Naggar" and "JCB" | n/a | _todo: paste transcript_ | |
 | Transcribe custom vocabulary offered for `hi-IN` | Docs suggest yes; confirm in console | _todo_ | |
 

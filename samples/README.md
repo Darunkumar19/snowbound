@@ -1,14 +1,19 @@
 # Sample crew voice notes
 
+**Current clips are synthetic.** `scripts/make_polly_samples.sh` makes them with Amazon Polly
+(hi-IN, voice Kajal) as MP3 and uploads them; the dashboard labels them as synthetic. Team
+recordings, when they exist, should replace them (same names, or update `SAMPLES` in
+`backend/functions/api/app.py`).
+
 Three short clips (5 to 10 seconds, Hindi, spoken the way a crew member would on a phone).
-Save them here as WebM/Opus, then run `scripts/upload_samples.sh`. The file names are fixed
+Save them here as MP3 (the file type `backend/functions/api/app.py` looks for; record WebM and convert with ffmpeg if needed), then run `scripts/upload_samples.sh`. The file names are fixed
 by `backend/functions/api/app.py`.
 
 | File | What to say | Expected result |
 |---|---|---|
-| `naggar_cleared.webm` | "नग्गर लिंक रोड खुल गई है, गाड़ियां जा सकती हैं।" | `CLEARED` on `E_BRIDGE_NAGGAR`, then a re-plan |
-| `jcb03_broken.webm` | "जेसीबी तीन खराब हो गई है, हाइड्रोलिक लीक है।" | `MACHINE_BROKEN` on `JCB-03`, then a re-plan |
-| `unclear.webm` | "हां भाई, ऊपर वाली रोड पे काम चल रहा है।" | `UNCLEAR` note, no re-plan |
+| `naggar_cleared.mp3` | "नग्गर लिंक रोड खुल गई है, गाड़ियां जा सकती हैं।" | `CLEARED` on `E_BRIDGE_NAGGAR`, then a re-plan |
+| `jcb03_broken.mp3` | "जेसीबी तीन खराब हो गई है, हाइड्रोलिक लीक है।" | `MACHINE_BROKEN` on `JCB-03`, then a re-plan |
+| `unclear.mp3` | "हां भाई, ऊपर वाली रोड पे काम चल रहा है।" | `UNCLEAR` note, no re-plan |
 
 Why these words: `नग्गर लिंक रोड` and `जेसीबी तीन` are exactly the Devanagari aliases in
 `kullu_valley_graph.json`, so the rule matcher can find them. The unclear clip names no

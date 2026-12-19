@@ -16,10 +16,12 @@ from snowbound_core.views import public_plan, state_view
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 
+# Synthetic clips made with Amazon Polly (hi-IN, Kajal) by scripts/make_polly_samples.sh;
+# replace them with team recordings when those exist. The extension sets Transcribe's MediaFormat.
 SAMPLES = {
-    "cleared": "samples/naggar_cleared.webm",
-    "broken": "samples/jcb03_broken.webm",
-    "unclear": "samples/unclear.webm",
+    "cleared": "samples/naggar_cleared.mp3",
+    "broken": "samples/jcb03_broken.mp3",
+    "unclear": "samples/unclear.mp3",
 }
 
 
@@ -117,7 +119,7 @@ def post_voice_update(sid: str, event: dict) -> dict:
         if sample is None:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
-        key = aws.upload_key(sid, event_id, "webm")
+        key = aws.upload_key(sid, event_id, sample.rsplit(".", 1)[1])
         try:
             aws.copy_sample(sample, key)
         except aws.ClientError as exc:
@@ -139,14 +141,25 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(413, {"error": "audio too large"})
     if ids.event_epoch_ms(event_id) < int(state.get("lastResetAt", 0)):
         return respond(409, {"error": "upload is older than the last reset"})
+    client = aws.client_key(((event.get("requestContext") or {}).get("http") or {}).get("sourceIp"))
+    if client and not aws.take_client_quota(client):
+        return respond(429, {"error": "this network has sent today's voice notes for the demo; please try again tomorrow"})
     if not aws.take_voice_quota():
+        if client:
+            aws.refund_client_quota(client)
         return respond(429, {"error": "today's voice-note limit for this demo is used up; try again tomorrow"})
     try:
         aws.start_transcription(sid, event_id, key)
     except aws.ClientError as exc:
-        aws.refund_voice_quota()  # no job started, so it does not count against today's limit
+        aws.refund_voice_quota()  # no job started, so it does not count against today's limits
+        if client:
+            aws.refund_client_quota(client)
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
+        if exc.response["Error"]["Code"] == "SubscriptionRequiredException":
+            # The AWS account is not on a plan that can use Transcribe (see docs/DEPLOY.md).
+            log.warning("Transcribe needs a subscription on this account; voice notes are unavailable")
+            return respond(503, {"error": "Voice notes are unavailable on this account right now. Use the crew-report buttons instead."})
         raise
     aws.add_pending_job(sid, event_id)
     return respond(202, {"eventId": event_id, "status": "TRANSCRIBING"})

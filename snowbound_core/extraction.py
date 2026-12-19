@@ -86,6 +86,13 @@ _STATUS_STEMS = {
     "BLOCKED": ("बंद", "ब्लॉक", "ब्लाक", "band", "bandh", "block", "blocked", "closed"),
     "MACHINE_BROKEN": ("खराब", "टूट", "बिगड", "लीक", "kharab", "broke", "leak"),
 }
+# Hazard nouns: a note that names one of these and a road, with no "open" word, reports the
+# road blocked ("नग्गर रोड पर भूस्खलन"). With an open word they describe what was cleared
+# ("मलबा हटा दिया, रोड खुल गई"), so they are dropped. Whole tokens, after normalising.
+_HAZARDS = {"हिमस्खलन", "भूस्खलन", "मलबा", "मलबे", "ग्लेशियर", "avalanche", "landslide", "debris", "slide"}
+# "पेड़ टूट गया" is a tree that broke, not a machine: टूट within reach after a tree word is ignored.
+_TREE = {"पेड", "पेडों", "पेडो", "tree", "ped"}
+_TREE_REACH = 2
 _NEGATION = {"नहीं", "नही", "nahi", "nahin", "not"}
 _NUMBERS = {"०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9"}
 _NUMBER_WORDS = {"एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5", "छह": "6",
@@ -129,10 +136,17 @@ _NEGATION_REACH = 2  # tokens: "नहीं खुली", "खुली नह
 
 def _status_positions(tokens: list[str]) -> dict[str, list[int]]:
     out: dict[str, list[int]] = {}
+    trees = [i for i, w in enumerate(tokens) if w in _TREE]
     for i, w in enumerate(tokens):
         for s, stems in _STATUS_STEMS.items():
             if (w in stems) if s == "BLOCKED" else w.startswith(stems):
+                if s == "MACHINE_BROKEN" and w.startswith(("टूट", "broke")) and any(0 < i - t <= _TREE_REACH for t in trees):
+                    continue
                 out.setdefault(s, []).append(i)
+    if "CLEARED" not in out:
+        hazards = [i for i, w in enumerate(tokens) if w in _HAZARDS]
+        if hazards:
+            out["BLOCKED"] = sorted(out.get("BLOCKED", []) + hazards)
     return out
 
 
