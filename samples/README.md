@@ -1,5 +1,10 @@
 # Sample crew voice notes
 
+**Current clips are synthetic.** `scripts/make_polly_samples.sh` makes them with Amazon Polly
+(hi-IN, voice Kajal) as MP3 and uploads them; the dashboard labels them as synthetic. Team
+recordings, when they exist, should replace them (same names, or update `SAMPLES` in
+`backend/functions/api/app.py`).
+
 Three short clips (5 to 10 seconds, Hindi, spoken the way a crew member would on a phone).
 Save them here as WebM/Opus, then run `scripts/upload_samples.sh`. The file names are fixed
 by `backend/functions/api/app.py`.
