@@ -11,6 +11,7 @@ Every item carries expiresAt (TTL, 24 h).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -201,6 +202,51 @@ def take_voice_quota() -> bool:
             return False
         raise
     return True
+
+
+def client_key(source_ip: Optional[str]) -> Optional[str]:
+    """A per-day hash of the caller's IP, so the quota table never stores the address itself."""
+    if not source_ip:
+        return None
+    salt = f"{os.environ.get('BUCKET_NAME', '')}|{time.strftime('%Y-%m-%d', time.gmtime())}"
+    return hashlib.sha256(f"{salt}|{source_ip}".encode()).hexdigest()[:20]
+
+
+def _client_quota_key(client: str) -> dict:
+    return {"PK": f"QUOTA#voiceip#{client}", "SK": time.strftime("%Y-%m-%d", time.gmtime())}
+
+
+def take_client_quota(client: str) -> bool:
+    """Count one voice note against this caller's daily limit (VOICE_JOBS_PER_IP_PER_DAY).
+
+    So one script on one network cannot use up the stack-wide daily total while judges test.
+    """
+    limit = int(os.environ.get("VOICE_JOBS_PER_IP_PER_DAY", "20"))
+    try:
+        table().update_item(
+            Key=_client_quota_key(client),
+            UpdateExpression="ADD jobs :one SET expiresAt = :x",
+            ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
+            ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
+
+
+def refund_client_quota(client: str) -> None:
+    try:
+        table().update_item(
+            Key=_client_quota_key(client),
+            UpdateExpression="ADD jobs :minus",
+            ConditionExpression="jobs > :zero",
+            ExpressionAttributeValues={":minus": -1, ":zero": 0},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
 
 
 def refund_voice_quota() -> None:

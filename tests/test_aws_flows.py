@@ -332,3 +332,44 @@ def test_apply_does_not_bring_back_a_machine_that_broke_mid_apply(env, monkeypat
     machines = {m["id"]: m for m in aws.get_state(SID)["machines"]}
     assert machines[victim]["status"] == "BROKEN"
     assert any(m["status"] == "ASSIGNED" for m in machines.values())
+
+
+# ------------------------------------------------------------------ per-IP voice limit (review item 8)
+
+
+def _load_api():
+    spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _voice_from(mod, ip):
+    event = {"routeKey": "POST /voice-update", "headers": {"x-session-id": SID},
+             "requestContext": {"http": {"sourceIp": ip}},
+             "body": json.dumps({"source": "sample", "sample": "cleared"})}
+    return mod.handler(event, None)
+
+
+def test_one_ip_cannot_use_up_the_daily_voice_total(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "2")
+    s3 = boto3.client("s3", region_name="ap-south-1")
+    s3.create_bucket(Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    s3.put_object(Bucket="snowbound-test-bucket", Key="samples/naggar_cleared.webm", Body=b"x")
+    mod = _load_api()
+    monkeypatch.setattr(aws, "start_transcription", lambda *a, **k: None)
+    monkeypatch.setattr(aws, "MAX_PENDING_VOICE_JOBS", 100)
+    codes = [_voice_from(mod, "203.0.113.7")["statusCode"] for _ in range(3)]
+    assert codes == [202, 202, 429]
+    assert _voice_from(mod, "198.51.100.9")["statusCode"] == 202  # another network still can
+    # the address itself is never stored, only a daily hash
+    items = aws.table().scan()["Items"]
+    assert not any("203.0.113.7" in json.dumps(i, default=str) for i in items)
+
+
+def test_client_quota_slot_is_refunded(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "1")
+    c = aws.client_key("203.0.113.7")
+    assert aws.take_client_quota(c) and not aws.take_client_quota(c)
+    aws.refund_client_quota(c)
+    assert aws.take_client_quota(c)

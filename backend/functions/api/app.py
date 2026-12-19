@@ -139,12 +139,19 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(413, {"error": "audio too large"})
     if ids.event_epoch_ms(event_id) < int(state.get("lastResetAt", 0)):
         return respond(409, {"error": "upload is older than the last reset"})
+    client = aws.client_key(((event.get("requestContext") or {}).get("http") or {}).get("sourceIp"))
+    if client and not aws.take_client_quota(client):
+        return respond(429, {"error": "this network has sent today's voice notes for the demo; please try again tomorrow"})
     if not aws.take_voice_quota():
+        if client:
+            aws.refund_client_quota(client)
         return respond(429, {"error": "today's voice-note limit for this demo is used up; try again tomorrow"})
     try:
         aws.start_transcription(sid, event_id, key)
     except aws.ClientError as exc:
-        aws.refund_voice_quota()  # no job started, so it does not count against today's limit
+        aws.refund_voice_quota()  # no job started, so it does not count against today's limits
+        if client:
+            aws.refund_client_quota(client)
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
         raise

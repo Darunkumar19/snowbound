@@ -31,6 +31,10 @@ Parameters:
     Description: >-
       Optional. Email address subscribed to the escalation topic. AWS sends a confirmation
       mail first; alerts arrive only after the link in it is clicked.
+  VoiceJobsPerIpPerDay:
+    Type: Number
+    Default: 20
+    Description: Cap on Transcribe jobs per caller IP per UTC day, so one script cannot use up VoiceJobsPerDay. The IP is stored only as a daily hash.
   VocabularyName:
     Type: String
     Default: ""
@@ -158,6 +162,7 @@ Resources:
           STATE_MACHINE_ARN: !Ref PlanApprovalStateMachine
           VOCABULARY_NAME: !Ref VocabularyName
           VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
+          VOICE_JOBS_PER_IP_PER_DAY: !Ref VoiceJobsPerIpPerDay
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3CrudPolicy: { BucketName: !Ref AudioBucket }
