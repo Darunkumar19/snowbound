@@ -10,7 +10,7 @@ from snowbound_core import aws, ids
 from snowbound_core.benchmark import load_published_results
 from snowbound_core.graph import load_default_graph
 from snowbound_core.simulator import simulate
-from snowbound_core.state import demo_storm
+from snowbound_core.state import demo_storm, pending_voice_jobs
 from snowbound_core.views import public_plan, state_view
 
 log = logging.getLogger()
@@ -110,13 +110,20 @@ def post_voice_update(sid: str, event: dict) -> dict:
     body = _body(event)
     state = aws.get_or_create_state(sid)
     _save_timeout(event, sid)
+    if len(pending_voice_jobs(state, aws.now_ms())) >= aws.MAX_PENDING_VOICE_JOBS:
+        return respond(429, {"error": "wait for the voice notes already being read"})
     if body.get("source") == "sample":
         sample = SAMPLES.get(body.get("sample"))
         if sample is None:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
         key = aws.upload_key(sid, event_id, "webm")
-        aws.copy_sample(sample, key)
+        try:
+            aws.copy_sample(sample, key)
+        except aws.ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                return respond(503, {"error": f"sample clip not uploaded yet ({sample}); run scripts/upload_samples.sh"})
+            raise
     else:
         event_id = body.get("eventId")
         key = body.get("key")
@@ -131,9 +138,12 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(413, {"error": "audio too large"})
     if ids.event_epoch_ms(event_id) < int(state.get("lastResetAt", 0)):
         return respond(409, {"error": "upload is older than the last reset"})
+    if not aws.take_voice_quota():
+        return respond(429, {"error": "today's voice-note limit for this demo is used up; try again tomorrow"})
     try:
         aws.start_transcription(sid, event_id, key)
     except aws.ClientError as exc:
+        aws.refund_voice_quota()  # no job started, so it does not count against today's limit
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
         raise

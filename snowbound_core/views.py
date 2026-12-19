@@ -50,6 +50,7 @@ def public_event(event: dict) -> dict:
         "roadId": update.get("road_id"),
         "machineId": update.get("machine_id"),
         "status": update.get("status"),
+        "transcriptHi": update.get("transcript"),
         "ts": iso(event.get("createdAt")),
     }
 

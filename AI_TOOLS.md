@@ -11,4 +11,4 @@ The submission writeup must list every AI tool the team used. Keep this file up 
 | Playwright MCP | Microsoft | Letting Claude Code open and check the dashboard in a browser |
 | AWS MCP Server (via `mcp-proxy-for-aws`) | AWS | Letting Claude Code read AWS docs and our account during setup |
 
-Amazon Bedrock (Nova) and Amazon Transcribe are part of the product itself, not tools we used to build it. They are described in the README.
+Amazon Transcribe is part of the product itself, not a tool we used to build it. Amazon Bedrock is an optional, off-by-default switch in the product and was not used in the demo. Both are described in the README.
