@@ -7,6 +7,7 @@ benchmark difference comes from the scoring.
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import math
 from collections import deque
@@ -17,10 +18,14 @@ from .graph import Graph
 from .reach import hospital_connected, is_open, machine_reachable, travel_hours
 
 ENGINES = ("A", "B", "C")
+# Benchmark-only reference: random choice among the same valid moves (same frontier and
+# coverage rules). Not shown in the live demo or the replay.
+RANDOM_ENGINE = "R"
 ENGINE_NAMES = {
     "A": "Snowbound frontier heuristic",
     "B": "Nearest-first",
     "C": "Highest-population-first",
+    "R": "Random valid choice",
 }
 # Tuned on seeds 0-49 with benchmark/run.py on the OSM graph (18 Dec 2026), then frozen.
 # The live planner uses this value; re-tune only with a new full benchmark run.
@@ -151,7 +156,12 @@ def reconnected_villages(graph: Graph, start: str, *, R: set, H: set, blocked: "
     return tuple(sorted(n for n in seen if graph.nodes[n].is_village and n not in H))
 
 
-def score(engine: str, k: float, region: Region, travel_h: float, clear_h: float) -> float:
+def _random_score(key: str) -> float:
+    """Repeatable pseudo-random score, so a seed always gives the same random run."""
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") / 2**64
+
+
+def score(engine: str, k: float, region: Region, travel_h: float, clear_h: float, key: str = "") -> float:
     if engine == "A":
         weight = CRIT_WEIGHT if region.critical else 1.0
         return region.population * weight / (travel_h + clear_h + k * region.t_down)
@@ -161,6 +171,8 @@ def score(engine: str, k: float, region: Region, travel_h: float, clear_h: float
         # Highest-population-first: the frontier edge leading to the largest cut-off
         # village; ties (several edges into the same region) go to the nearest machine.
         return float(region.max_population)
+    if engine == RANDOM_ENGINE:
+        return _random_score(key)
     raise ValueError(f"unknown engine {engine!r}")
 
 
@@ -249,9 +261,10 @@ def assign(
     in_progress: edges already being cleared; never re-assigned, and their regions
     count as covered so no second machine is sent to the same villages.
     """
-    if engine not in ENGINES:
+    if engine not in ENGINES and engine != RANDOM_ENGINE:
         raise ValueError(f"unknown engine {engine!r}")
     blocked = set(blocked)
+    salt = ",".join(sorted(blocked))  # makes the random engine's picks depend on the situation
     in_progress = set(in_progress)
     R = machine_reachable(graph, blocked, list(active_positions) + list(free_machines.values()))
     H = hospital_connected(graph, blocked)
@@ -289,7 +302,7 @@ def assign(
                 t = travel[mid].get(inside)
                 if t is None:
                     continue
-                s = score(engine, k, region, t, clear)
+                s = score(engine, k, region, t, clear, key=f"{salt}|{eid}|{mid}")
                 candidates.append((-s, t, mid, eid, inside, outside, region, clear))
         if not candidates:
             # Second front: every way in leads to a pocket another machine already works
@@ -305,7 +318,7 @@ def assign(
                     t = travel[mid].get(inside)
                     if t is None:
                         continue
-                    s = score(engine, k, region, t, clear)
+                    s = score(engine, k, region, t, clear, key=f"{salt}|{eid}|{mid}")
                     candidates.append((-s, t, mid, eid, inside, outside, region, clear))
         if not candidates:
             break
