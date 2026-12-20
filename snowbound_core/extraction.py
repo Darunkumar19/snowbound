@@ -116,7 +116,15 @@ _NEGATION = {"नहीं", "नही", "nahi", "nahin", "not"}
 _NUMBERS = {"०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9"}
 _NUMBER_WORDS = {"ek": "1", "do": "2", "teen": "3", "tin": "3", "char": "4", "chaar": "4", "paanch": "5", "panch": "5",
                  "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5", "छह": "6",
-                 "one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
+                 "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+                 "वन": "1", "टू": "2", "थ्री": "3", "फोर": "4", "फाइव": "5"}
+# How speech-to-text (Whisper, browsers) may write "JCB". Read as JCB only when a machine number
+# follows, because "जैसे भी" alone is ordinary Hindi ("however").
+_JCB_SPELLINGS = (("जैसे", "भी"), ("जे", "सी", "बी"), ("जेसी", "बी"), ("जैसी", "बी"), ("जैसीबी",), ("जेसीबी",), ("जे", "सीबी"))
+_NUMBER_FILLERS = {"नंबर", "नम्बर", "number", "no", "नo"}
+# Whisper sometimes writes "खुल" (open) as "फुल"; it counts only next to a done word ("फुल गई"),
+# like "चालू", because "फुल" is also "full".
+_PHUL = ("फुल",)
 
 
 def _tokens(text: str) -> list[str]:
@@ -135,7 +143,24 @@ def _tokens(text: str) -> list[str]:
         spaced.append(ch)
     words = ["".join(spaced).split()][0]
     words = [(w.lstrip("0") or "0") if w.isdigit() else w for w in words]
-    return [_NUMBER_WORDS.get(w, w) for w in words]
+    words = [_NUMBER_WORDS.get(w, w) for w in words]
+    # "जेसीबी नंबर 3" -> "जेसीबी 3"; "जैसे भी 3" -> "जेसीबी 3" (only before a number).
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        for spelling in _JCB_SPELLINGS:
+            n = len(spelling)
+            j = i + n
+            while j < len(words) and words[j] in _NUMBER_FILLERS:
+                j += 1
+            if tuple(words[i:i + n]) == spelling and j < len(words) and words[j].isdigit():
+                out.append("जेसीबी")
+                i = j
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
 
 
 def _find(tokens: list[str], names: dict[tuple, str]) -> set[str]:
@@ -160,6 +185,45 @@ def _names(items) -> dict[tuple, str]:
     return out
 
 
+# Fuzzy fallback for place names heard slightly wrong by speech-to-text ("नदर" for "नग्गर").
+# Names are compared by sound: aspirated letters as plain ones, doubled consonants once, no nasal
+# marks, then one letter may differ. Generic words ("रोड", "लिंक", "पुल") must still match exactly,
+# a name must be at least 3 letters, and the note must point at exactly one road.
+_ASPIRATES = str.maketrans("खघछझठढथधफभण", "कगचजटडतदपबन")  # nukta is already gone
+_GENERIC = {"रोड", "लिंक", "पुल", "road", "link", "bridge", "pul", "left", "bank"}
+
+
+def _sound(word: str) -> str:
+    w = word.translate(_ASPIRATES).replace("ं", "").replace("ँ", "")
+    w = re.sub(r"(.)\u094d\1", r"\1", w)  # doubled consonant (ग्ग) as one
+    return w.replace("\u094d", "")
+
+
+def _close(a: str, b: str) -> bool:
+    """Same by sound, or one letter apart (substitution, insertion or deletion)."""
+    a, b = _sound(a), _sound(b)
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 3 or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _find_close(tokens: list[str], names: dict[tuple, str]) -> set[str]:
+    found = set()
+    for alias, item in names.items():
+        n = len(alias)
+        if not any(w not in _GENERIC for w in alias):
+            continue
+        for i in range(len(tokens) - n + 1):
+            if all((w == t) if w in _GENERIC or w.isdigit() else _close(w, t) for w, t in zip(alias, tokens[i:i + n])):
+                found.add(item)
+    return found
+
+
 _NEGATION_REACH = 2  # tokens: "नहीं खुली", "खुली नहीं है", "अभी तक नहीं खुली"
 
 
@@ -168,6 +232,10 @@ def _status_positions(tokens: list[str]) -> dict[str, list[int]]:
     trees = [i for i, w in enumerate(tokens) if w in _TREE]
     for i, w in enumerate(tokens):
         if w.startswith(_CHALU) and not any(x in _DONE_WORDS for x in tokens[i + 1:i + 3]):
+            continue
+        if w in _PHUL:
+            if any(x in _DONE_WORDS for x in tokens[i + 1:i + 3]):
+                out.setdefault("CLEARED", []).append(i)
             continue
         for s, stems in _STATUS_STEMS.items():
             if (w in stems) if s == "BLOCKED" else w.startswith(stems):
@@ -221,8 +289,9 @@ def match_update(graph: Graph, transcript: str) -> Optional[dict]:
     for n, w in enumerate(tokens):
         if w in _NEGATION and any(abs(n - i) <= _NEGATION_REACH for i in status_at):
             return None
-    roads = _find(tokens, _names((eid, (graph.edges[eid].name, *graph.edges[eid].aliases, *_EXTRA_ROAD_ALIASES.get(eid, ())))
-                                 for eid in graph.link_edge_ids))
+    road_names = _names((eid, (graph.edges[eid].name, *graph.edges[eid].aliases, *_EXTRA_ROAD_ALIASES.get(eid, ())))
+                        for eid in graph.link_edge_ids)
+    roads = _find(tokens, road_names) or _find_close(tokens, road_names)
     machines = _find(tokens, _names((mid, m.aliases) for mid, m in graph.machines.items()))
     said = set(positions)
     road = next(iter(roads)) if len(roads) == 1 else None
