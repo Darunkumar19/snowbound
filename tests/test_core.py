@@ -155,3 +155,40 @@ def test_machine_trapped_behind_a_reblocked_road_does_not_hide_that_road():
         assert plan[0].why["trappedWayOut"] is True and plan[0].reconnects == ("V",)
         res = simulate(g, storm, engine, start_positions={"M1": "D", "M2": "V"}, record_frames=False)
         assert not res.stalled and res.person_hours > 0, engine
+
+
+# ---------------------------------------------------------------- speech-to-text slips
+# What the in-browser Hindi Whisper model (and browsers) actually wrote for the sample clips,
+# plus near-miss place names. Each must still give the right update.
+@pytest.mark.parametrize("heard,status,road,machine", [
+    ("नदर लिंक रोड खुल गई है गाड़ियाँ जा सकती है", "CLEARED", "E_BRIDGE_NAGGAR", None),   # Whisper, real Chrome
+    ("नगर लिंक रोड फुल गई है गाड़ियाँ जा सकती है", "CLEARED", "E_BRIDGE_NAGGAR", None),    # फुल for खुल
+    ("जैसे भी तीन खराब हो गई है हाइड्रोलिक्ट निकली है", "MACHINE_BROKEN", None, "JCB-03"),  # जैसे भी for जेसीबी
+    ("जेसीबी थ्री खराब हो गई", "MACHINE_BROKEN", None, "JCB-03"),
+    ("जेसीबी नंबर 3 खराब हो गया", "MACHINE_BROKEN", None, "JCB-03"),
+    ("जे सी बी 5 खराब हो गया", "MACHINE_BROKEN", None, "JCB-05"),
+    ("मलाना रोड खुल गई", "CLEARED", "E_JMALANA_MALANA", None),
+    ("हम्टा रोड खुल गई", "CLEARED", "E_PRINI_HAMTA", None),
+    ("कोटी रोड खुल गया", "CLEARED", "E_PALCHAN_KOTHI", None),
+    ("रुमसु रोड बंद है", "BLOCKED", "E_NAGGAR_RUMSU", None),
+])
+def test_speech_to_text_slips_still_match(heard, status, road, machine):
+    from snowbound_core.extraction import match_update
+    assert match_update(load_default_graph(), heard) == {"status": status, "road_id": road, "machine_id": machine}
+
+
+@pytest.mark.parametrize("heard", [
+    "हाँ भाई ऊपर वाली रोड पे काम चल रहा है",   # the unclear sample, as Whisper wrote it
+    "जैसे भी हो सब ठीक है",                    # "however": not JCB without a number
+    "नग्गर रोड पर ट्रैफिक फुल है",              # फुल as "full", not "open"
+    "मनाली रोड खुल गई",                         # a main road, not a link road
+    "नदी रोड खुल गई", "शहर रोड खुल गई", "रोड खुल गई", "लिंक रोड खुल गई",
+])
+def test_speech_to_text_does_not_guess(heard):
+    from snowbound_core.extraction import match_update
+    g = load_default_graph()
+    result = match_update(g, heard)
+    if heard.startswith("जैसे भी हो"):
+        assert result is None or result.get("machine_id") is None
+    else:
+        assert result is None

@@ -839,9 +839,9 @@ function renderBench(b) {
 
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip
 // Each step lights from a real signal in GET /state (docs/DESIGN.md section 3), never from a timer.
-let voice = null; // { eventId, startedAt, label, phase, error, via: audio | browser | typed | sample, heard }
+let voice = null; // { eventId, startedAt, label, phase, error, via: audio | browser | typed | sample, loaded, total }
 // Step 2 of the strip says what turned the note into text: Transcribe for audio, else the browser or nobody.
-const READER = { audio: ["Transcribe", "hi-IN"], browser: ["Speech", "in browser"], typed: ["Typed", "no audio"], sample: ["Sample", "text"] };
+const READER = { audio: ["Transcribe", "hi-IN"], browser: ["Whisper", "on device"], typed: ["Typed", "no audio"], sample: ["Sample", "text"] };
 function setReader(via) {
   const [name, sub] = READER[via] || READER.audio;
   $("pl-reader").textContent = name;
@@ -863,11 +863,13 @@ function renderVoice(s) {
   const secs = Math.round((Date.now() - voice.startedAt) / 1000);
   const elapsed = el("span", `${secs} s`, "mono");
   if (voice.phase === "recording") return setPipeline({}, "Recording... press Stop & send when done (20 s max).");
-  if (voice.phase === "listening") {
-    if (!voice.heard) return setPipeline({ s3: "skip", transcribe: "active" }, "Listening... say the crew's note in Hindi, then pause. Press Stop when done.");
-    const heard = el("span", voice.heard, "tx");
-    heard.lang = "hi";
-    return setPipeline({ s3: "skip", transcribe: "active" }, ["Heard: ", heard]);
+  if (voice.phase === "local") {
+    if (voice.total) {
+      const mb = (n) => Math.round(n / 1e6);
+      return setPipeline({ s3: "skip", transcribe: "active" },
+        `Downloading the Hindi speech model, ${mb(voice.loaded)} of ${mb(voice.total)} MB (first time only, then cached)...`);
+    }
+    return setPipeline({ s3: "skip", transcribe: "active" }, ["Turning speech into text on this device, ", elapsed, "..."]);
   }
   if (voice.phase === "uploading") {
     return audio
@@ -949,7 +951,7 @@ function voiceFailed(err) {
   localNotes.push({ t: Date.now(), kind: "ERROR", text: voice.error });
   renderVoice(current || {});
 }
-setInterval(() => voice && voice.phase === "transcribing" && renderVoice(current || {}), 1000);
+setInterval(() => voice && (voice.phase === "transcribing" || voice.phase === "local") && renderVoice(current || {}), 1000);
 
 // ------------------------------------------------------------------ polling (plan item 18)
 let timer = null;
@@ -1059,75 +1061,91 @@ $("note-form").onsubmit = (e) => {
   sendText({ source: "typed", text }, "typed", "your typed note", $("note-send"));
 };
 
-// Speak: the browser's own speech recognition (Web Speech API, Hindi) turns speech into text.
-// Browsers without it (Firefox, for one) fall back to recording audio for Transcribe.
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-const SPEECH_ERROR = {
-  "not-allowed": "Microphone permission was refused. Allow the microphone, or type the note.",
-  "service-not-allowed": "This browser does not allow speech recognition here. Type the note instead.",
-  "network": "The browser's speech service could not be reached. Type the note instead.",
-  "no-speech": "Did not hear anything. Press Speak and try again, or type the note.",
-  "audio-capture": "No microphone found. Type the note instead.",
-  "language-not-supported": "This browser cannot recognise Hindi. Type the note instead.",
-};
-let listening = null;
-function speak() {
-  if (listening) { listening.stop(); return; }
-  const rec = new Speech();
-  rec.lang = "hi-IN";
-  rec.interimResults = true;
-  rec.continuous = false;
-  rec.maxAlternatives = 1;
-  let said = "";
-  voice = { phase: "listening", startedAt: Date.now(), via: "browser", heard: "" };
-  $("voice-result").hidden = true;
-  rec.onresult = (e) => {
-    let interim = "";
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) said += e.results[i][0].transcript;
-      else interim += e.results[i][0].transcript;
+// Speak: record with the microphone, then turn the speech into text on this device with Whisper
+// (speech-worker.js, a Hindi model run in WebAssembly). No cloud speech service is used: the
+// browsers' own Web Speech services returned no text in testing, in Chrome and in Edge.
+// Only the text is sent, to /voice-text, where the same road matcher reads it.
+// Browsers that cannot run it fall back to uploading audio for Amazon Transcribe.
+const LOCAL_STT = typeof Worker !== "undefined" && typeof WebAssembly !== "undefined" && !!window.MediaRecorder;
+const MAX_SPEECH_S = 20;
+let sttWorker = null, sttCalls = 0;
+const sttPending = new Map();
+function stt() {
+  if (!sttWorker) {
+    sttWorker = new Worker("speech-worker.js", { type: "module" });
+    sttWorker.onmessage = ({ data }) => {
+      if (data.type === "progress" && voice && voice.phase === "local") {
+        voice.loaded = data.loaded; voice.total = data.total;
+        renderVoice(current || {});
+      } else if (data.type === "ready" && voice && voice.phase === "local") {
+        voice.loaded = voice.total = null; voice.ready = true;
+        renderVoice(current || {});
+      } else if (data.type === "text" || data.type === "error") {
+        const call = sttPending.get(data.id);
+        sttPending.delete(data.id);
+        if (call) data.type === "text" ? call.resolve(data.text) : call.reject(new Error(data.message));
+      }
+    };
+    sttWorker.onerror = (e) => {
+      for (const call of sttPending.values()) call.reject(new Error(e.message || "the speech model could not start"));
+      sttPending.clear();
+      sttWorker = null;
+    };
+  }
+  return sttWorker;
+}
+function transcribeLocally(audio) {
+  const id = ++sttCalls;
+  return new Promise((resolve, reject) => {
+    sttPending.set(id, { resolve, reject });
+    stt().postMessage({ type: "transcribe", id, audio }, [audio.buffer]);
+  });
+}
+// Any recording or audio file -> mono 16 kHz samples, the input Whisper expects.
+async function toPcm16k(blob) {
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const out = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const ch = buf.getChannelData(c);
+      for (let i = 0; i < ch.length; i++) out[i] += ch[i] / buf.numberOfChannels;
     }
-    voice.heard = `${said} ${interim}`.trim();
-    renderVoice(current || {});
-  };
-  rec.onerror = (e) => {
-    if (e.error === "aborted") return;
+    return out;
+  } finally { ctx.close(); }
+}
+async function speakLocally(blob, label) {
+  voice = { phase: "local", startedAt: Date.now(), via: "browser", label };
+  $("voice-result").hidden = true;
+  renderVoice(current || {});
+  try {
+    const pcm = await toPcm16k(blob);
+    if (pcm.length < 16000 * 0.5) throw Object.assign(new Error("too short"), { code: "no-speech" });
+    const text = await transcribeLocally(pcm);
+    if (!text) throw Object.assign(new Error("no words"), { code: "no-speech" });
+    return sendText({ source: "browser", text }, "browser", label);
+  } catch (err) {
     voice.phase = "error";
-    voice.error = SPEECH_ERROR[e.error] || `Speech recognition stopped (${e.error}). Type the note instead.`;
+    voice.error = err.code === "no-speech"
+      ? "Did not hear any words. Press Speak, say the note, then press Stop. Or type the note."
+      : `Could not turn the recording into text on this device (${err.message}). Type the note instead.`;
     localNotes.push({ t: Date.now(), kind: "ERROR", text: voice.error });
     renderVoice(current || {});
-  };
-  rec.onend = () => {
-    listening = null;
-    $("record").classList.remove("recording");
-    $("record-label").textContent = "Speak";
-    if (voice?.phase !== "listening") return; // an error is already on screen
-    const text = (said || voice.heard || "").trim();
-    if (!text) {
-      voice.phase = "error";
-      voice.error = SPEECH_ERROR["no-speech"];
-      return renderVoice(current || {});
-    }
-    sendText({ source: "browser", text }, "browser", "what you said");
-  };
-  listening = rec;
-  rec.start();
-  $("record").classList.add("recording");
-  $("record-label").textContent = "Stop · listening";
-  renderVoice(current || {});
+  }
 }
-if (!Speech) {
+if (!LOCAL_STT) {
   $("record-label").textContent = "Record";
-  $("voice-how").textContent = "This browser has no speech recognition, so Record sends audio through Amazon Transcribe (needs a paid AWS plan). Type the crew's note instead, or open the page in Chrome or Edge to speak it.";
+  $("voice-how").textContent = "This browser cannot run the speech model, so Record sends audio through Amazon Transcribe (needs a paid AWS plan). Type the crew's note instead, or open the page in a current Chrome, Edge or Firefox.";
 }
 
-// Recording: MediaRecorder -> presigned POST to S3 -> /voice-update (Transcribe)
+// Recording: MediaRecorder, then speech to text on this device (or Transcribe as the fallback).
 let recorder = null, chunks = [], recTimer = null;
 $("record").onclick = async () => {
-  if (Speech) { speak(); return; }
   if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  if (voice && voice.phase === "local") return; // still reading the last note
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (LOCAL_STT) stt().postMessage({ type: "load" }); // start the model download while the crew speaks
     const type = ["audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
     recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
     chunks = [];
@@ -1136,9 +1154,11 @@ $("record").onclick = async () => {
       stream.getTracks().forEach((t) => t.stop());
       clearInterval(recTimer);
       $("record").classList.remove("recording");
-      $("record-label").textContent = "Record";
+      $("record-label").textContent = LOCAL_STT ? "Speak" : "Record";
       const contentType = (recorder.mimeType || "audio/webm").split(";")[0];
-      sendAudio(new Blob(chunks, { type: contentType }), contentType, "your recording");
+      const blob = new Blob(chunks, { type: contentType });
+      if (LOCAL_STT) speakLocally(blob, "what you said");
+      else sendAudio(blob, contentType, "your recording");
     };
     recorder.start();
     voice = { phase: "recording", startedAt: Date.now() };
@@ -1148,19 +1168,25 @@ $("record").onclick = async () => {
     recTimer = setInterval(() => {
       const s = Math.floor((Date.now() - t0) / 1000);
       $("record-label").textContent = `Stop & send · 0:${String(s).padStart(2, "0")}`;
-      if (s >= 20 && recorder.state === "recording") recorder.stop();
+      if (s >= MAX_SPEECH_S && recorder.state === "recording") recorder.stop();
     }, 250);
     $("record-label").textContent = "Stop & send · 0:00";
   } catch (err) {
-    flags.error = `Microphone not available: ${err.message}`;
-    renderBanners();
+    voice = { phase: "error", startedAt: Date.now(), via: "browser",
+      error: err.name === "NotAllowedError"
+        ? "Microphone permission was refused. Allow the microphone for this site, or type the note."
+        : `Microphone not available (${err.message}). Type the note instead.` };
+    localNotes.push({ t: Date.now(), kind: "ERROR", text: voice.error });
+    renderVoice(current || {});
   }
 };
 
 $("upload").onchange = (e) => {
   const file = e.target.files[0];
   e.target.value = "";
-  if (file) sendAudio(file, (file.type || "audio/mpeg").split(";")[0], `"${file.name}"`);
+  if (!file) return;
+  if (LOCAL_STT) speakLocally(file, `"${file.name}"`);
+  else sendAudio(file, (file.type || "audio/mpeg").split(";")[0], `"${file.name}"`);
 };
 
 function sendAudio(blob, contentType, label) {
