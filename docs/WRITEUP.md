@@ -39,7 +39,7 @@ Transcribe (`hi-IN`), EventBridge, DynamoDB with Streams, Step Functions
 `ap-south-1`. Deployed; the planning, approval, timeout and re-plan paths were run on the live
 stack on 19 Dec. **Amazon Transcribe is not available on the AWS Free plan**, so recorded audio
 has not gone through Transcribe end to end. Instead, a crew note can be spoken into the
-browser's own speech recognition (Chrome or Edge; Chrome sends the audio to Google), typed, or
+spoken and turned into text on the device by Whisper (a Hindi fine-tune by ARTPARK-IISc, run in the browser with transformers.js; the audio never leaves the device), typed, or
 sent as a sample; that text goes to `/voice-text`, the same rule matcher reads it, and the
 DynamoDB stream re-plans as it would after a transcribed note. **There is no SMS.** Escalation is an email through SNS, sent only when
 `EscalationEmail` is set at deploy time.
@@ -48,7 +48,7 @@ The transcript is classified into `{road_id, machine_id, status}` by matching th
 own road and machine names (Hindi and Roman) and a few status words such as खुल गई, बंद and
 खराब. The answer is checked against the graph's real road and machine IDs, and anything
 unclear (no road, two roads, a negation) becomes a visible note instead of a change. Snowbound
-runs no AI model; on the Speak path, speech-to-text is done by the browser's speech service. The stack can switch this step to Amazon Bedrock
+runs no AI model; on the Speak path, speech-to-text is done on the user's device by Whisper (OpenAI), fine-tuned for Hindi by ARTPARK-IISc (Apache-2.0) and converted to ONNX by astronova001, run through transformers.js (Hugging Face, Apache-2.0); the first use downloads about 120 MB from Hugging Face. The stack can switch this step to Amazon Bedrock
 (`Extractor=bedrock`); we did not use that in the demo.
 
 ## Honest limits
@@ -68,7 +68,7 @@ runs no AI model; on the Speak path, speech-to-text is done by the browser's spe
   limit above about 1,500 roads.
 - A hospital can be marked closed from the map; villages that reach only closed hospitals count as
   cut off. Machines are never tracked live: positions are plan positions.
-- Browser speech recognition quality for Hindi place names has not been checked by a native
+- Whisper-tiny's accuracy on Hindi place names has not been checked by a native
   speaker; typing the note is the fallback.
 - The three sample voice notes are synthetic: Amazon Polly's Hindi voice reading scripted
   lines. They are not field recordings. The Hindi wording has not been checked by a native speaker.

@@ -25,7 +25,7 @@ flowchart LR
   PO --> DDB
   PO -->|timeout: escalation| SNS[Amazon SNS<br/>email alert]
   API -->|POST /crew-report, /hospital: EVENT#| DDB
-  BRW[Browser speech recognition<br/>or typed note] -->|POST /voice-text| API
+  BRW[On-device Whisper (Speak)<br/>or typed note] -->|POST /voice-text| API
   API -->|rule matcher, then EVENT# or NOTE#| DDB
   Core[[snowbound_core layer<br/>graph, simulator, 3 engines]] -.same code.- API
   Core -.-> EX
