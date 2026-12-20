@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
-from typing import Mapping, Optional
+from typing import Iterable, Mapping, Optional
 
 from .engines import DEFAULT_K, MAX_DEPTH, assign
 from .graph import Graph
@@ -82,6 +82,7 @@ def simulate(
     start_positions: Optional[Mapping[str, str]] = None,
     record_frames: bool = True,
     max_steps: int = 10_000,
+    closed_hospitals: Iterable[str] = (),
 ) -> SimResult:
     """Run one engine on one storm until no village is cut off.
 
@@ -99,7 +100,7 @@ def simulate(
     frames = []
 
     for _ in range(max_steps):
-        cut = cut_off_villages(graph, blocked)
+        cut = cut_off_villages(graph, blocked, closed_hospitals)
         free = {mid: node for mid, node in pos.items() if mid not in jobs}
         if cut and free:
             new = assign(
@@ -110,6 +111,7 @@ def simulate(
                 free_machines=free,
                 active_positions=pos.values(),
                 in_progress=[job[0] for job in jobs.values()],
+                closed_hospitals=closed_hospitals,
                 k=k,
                 max_depth=max_depth,
             )

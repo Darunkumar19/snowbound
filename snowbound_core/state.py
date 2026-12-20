@@ -70,6 +70,7 @@ def engine_inputs(graph: Graph, state: dict) -> dict:
         "free_machines": {m["id"]: m["atNode"] for m in machines if m["status"] == "FREE"},
         "active_positions": [m["atNode"] for m in machines if m["status"] != "BROKEN"],
         "in_progress": [m["edgeId"] for m in machines if m["status"] == "ASSIGNED" and m.get("edgeId")],
+        "closed_hospitals": list(state.get("closedHospitals", [])),
     }
 
 
@@ -80,7 +81,8 @@ def estimate_metrics(graph: Graph, state: dict, k: float = DEFAULT_K) -> dict:
     if not positions:
         return {"personHoursCutOff": None, "hoursToAccessRestored": None, "estimated": True}
     storm = Storm(int(state["stormSeed"]), frozenset(inputs["blocked"]), inputs["clear_h"])
-    r = simulate(graph, storm, "A", k=k, start_positions=positions, record_frames=False)
+    r = simulate(graph, storm, "A", k=k, start_positions=positions, record_frames=False,
+                 closed_hospitals=inputs["closed_hospitals"])
     return {
         "personHoursCutOff": None if r.stalled else round(r.person_hours, 1),
         "hoursToAccessRestored": None if math.isinf(r.hours_to_restored) else round(r.hours_to_restored, 2),
@@ -103,6 +105,25 @@ def apply_crew_update(graph: Graph, state: dict, update: dict) -> tuple:
     machine_id = update.get("machine_id")
     blocked = set(state.get("blockedEdges", []))
     machines = [dict(m) for m in state.get("machines", [])]
+    closed = set(state.get("closedHospitals", []))
+
+    if status in ("HOSPITAL_CLOSED", "HOSPITAL_OPEN"):
+        # Set by the dispatcher on the map, never by a voice note.
+        node = graph.nodes.get(update.get("node_id") or "")
+        if node is None or not node.is_hospital:
+            return None, "UNCLEAR"
+        if status == "HOSPITAL_CLOSED":
+            open_left = [n for n in graph.nodes.values() if n.is_hospital and n.id not in closed | {node.id}]
+            if node.id in closed or not open_left:
+                return None, "NO_CHANGE"  # already closed, or it is the last open hospital
+            closed.add(node.id)
+        else:
+            if node.id not in closed:
+                return None, "NO_CHANGE"
+            closed.discard(node.id)
+        new_state = dict(state)
+        new_state["closedHospitals"] = sorted(closed)
+        return new_state, None
 
     if status == "CLEARED":
         if road not in blocked:

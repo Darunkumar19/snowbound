@@ -145,11 +145,13 @@ def _trapped_machine_graph():
 def test_machine_trapped_behind_a_reblocked_road_does_not_hide_that_road():
     # M2 sits in village V, which a re-blocked road X cuts off from every hospital. M1 is free on the spine.
     # Before the fix V counted as machine-reachable, so X was not a candidate and nobody was sent to clear it.
+    # M2 already stands at X, so it clears its own way out (no travel); M1 is not sent to the same road.
     g = _trapped_machine_graph()
     storm = Storm(seed=0, blocked=frozenset({"X"}), clear_h={"X": 2.0})
     for engine in ENGINES:
         plan = assign(g, engine, blocked={"X"}, clear_h=storm.clear_h, free_machines={"M1": "D", "M2": "V"},
                       active_positions=["D", "V"])
-        assert [(a.machine_id, a.edge_id) for a in plan] == [("M1", "X")], engine
+        assert [(a.machine_id, a.edge_id) for a in plan] == [("M2", "X")], engine
+        assert plan[0].why["trappedWayOut"] is True and plan[0].reconnects == ("V",)
         res = simulate(g, storm, engine, start_positions={"M1": "D", "M2": "V"}, record_frames=False)
         assert not res.stalled and res.person_hours > 0, engine

@@ -4,7 +4,7 @@ How the backend was deployed on 19 Dec 2026, from a Windows laptop, to region `a
 
 ## What gets created
 
-One SAM stack: a DynamoDB table (with Streams and TTL), an S3 bucket for voice notes, an HTTP API with its Lambda functions (including `POST /crew-report`), the Step Functions plan-approval workflow, an SNS topic for escalations, an EventBridge rule for Transcribe job results, an SQS dead-letter queue and a Lambda layer holding `snowbound_core`. Costs are pay-per-use. Cost has not been priced here; the account has a zero-spend budget alert.
+One SAM stack: a DynamoDB table (with Streams and TTL), an S3 bucket for voice notes, an HTTP API with its Lambda functions (including `POST /crew-report`, `POST /voice-text` and `POST /hospital`), the Step Functions plan-approval workflow, an SNS topic for escalations, an EventBridge rule for Transcribe job results, an SQS dead-letter queue and a Lambda layer holding `snowbound_core`. Costs are pay-per-use. Cost has not been priced here; the account has a zero-spend budget alert.
 
 ## Prerequisites
 
@@ -75,7 +75,7 @@ Result on 19 Dec: `GET /state` 200, `POST /plans` 201 (assignments for JCB-03, J
 
 That first smoke test went only as far as a PENDING plan. Approve, reject and the approval timeout have since been tested. `POST /crew-report` has been tested on the live stack (it records a crew report from the dashboard on the same event path as a voice note and triggers a re-plan), and the SNS email subscription is confirmed. Still not tested: `POST /voice-update` (see the Free plan blocker below), an escalation email actually arriving, and the Bedrock extractor.
 
-**Free plan blocker for voice.** While the account is on the AWS Free plan, Transcribe refuses the call with `SubscriptionRequiredException: The AWS Access Key Id needs a subscription for the service`. Check the plan with `aws freetier get-account-plan-state` (on 19 Dec it returned `accountPlanType: FREE`). Once the voice code in PR 14 is deployed, `POST /voice-update` answers `503` with "Voice notes are unavailable on this account right now" instead of a 500; before that, the API re-raises the error and the sample buttons and uploads show "internal error" (500). Fixing it means upgrading to a paid plan, which is the account owner's decision (it ends the zero-cost guarantee; check the AWS Billing console for what changes). Until then the dashboard's crew-report button is the working way to feed a field update into the plan.
+**Free plan blocker for voice.** While the account is on the AWS Free plan, Transcribe refuses the call with `SubscriptionRequiredException: The AWS Access Key Id needs a subscription for the service`. Check the plan with `aws freetier get-account-plan-state` (on 19 Dec it returned `accountPlanType: FREE`). Once the voice code in PR 14 is deployed, `POST /voice-update` answers `503` with "Voice notes are unavailable on this account right now" instead of a 500; before that, the API re-raises the error and the sample buttons and uploads show "internal error" (500). Fixing it means upgrading to a paid plan, which is the account owner's decision (it ends the zero-cost guarantee; check the AWS Billing console for what changes). Until then, notes spoken into the browser, typed, or sent with the sample buttons go through `POST /voice-text`, which needs no Transcribe, as does the crew-report button. (`/voice-text` and `/hospital` exist from the 20 Dec change on; redeploy the stack and the Amplify site to get them.)
 
 ## Frontend on Amplify Hosting (manual deploy, no Git connection)
 
@@ -107,8 +107,9 @@ The three sample clips are synthetic Hindi voices made with Amazon Polly (`scrip
 ## Still to do
 
 1. Upgrade the AWS plan so Transcribe works, then test `POST /voice-update` and check one real Transcribe EventBridge payload (plan section 9, item 6). Optionally run `scripts/create_vocabulary.sh`.
-2. Test `POST /crew-report` and the escalation email on the live stack (confirm the SNS subscription mail first).
-3. To use the Bedrock extractor, add `Extractor=bedrock` to the parameter list and first confirm the Nova Lite destination Regions: `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"`.
+2. Test the escalation email on the live stack (confirm the SNS subscription mail first).
+3. After the next deploy, test `POST /voice-text` (Speak in Chrome, a typed note, each sample button) and `POST /hospital` (close and reopen Jari) on the live stack.
+4. To use the Bedrock extractor, add `Extractor=bedrock` to the parameter list and first confirm the Nova Lite destination Regions: `aws bedrock get-inference-profile --region ap-south-1 --inference-profile-identifier apac.amazon.nova-lite-v1:0 --query "models[].modelArn"`.
 
 ## Redeploying and tearing down
 

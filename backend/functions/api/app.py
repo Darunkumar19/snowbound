@@ -8,6 +8,7 @@ import logging
 
 from snowbound_core import aws, ids
 from snowbound_core.benchmark import load_published_results
+from snowbound_core.extraction import match_update
 from snowbound_core.graph import load_default_graph
 from snowbound_core.simulator import simulate
 from snowbound_core.state import apply_crew_update, demo_storm, pending_voice_jobs
@@ -23,6 +24,15 @@ SAMPLES = {
     "broken": "samples/jcb03_broken.mp3",
     "unclear": "samples/unclear.mp3",
 }
+# What those clips say (the Hindi in scripts/make_polly_samples.sh). The sample buttons send this
+# text to /voice-text, so they work without Transcribe.
+SAMPLE_TEXT = {
+    "cleared": "नग्गर लिंक रोड खुल गई है, गाड़ियां जा सकती हैं।",
+    "broken": "जेसीबी तीन खराब हो गई है, हाइड्रोलिक लीक है।",
+    "unclear": "हां भाई, ऊपर वाली रोड पे काम चल रहा है।",
+}
+TEXT_SOURCES = ("browser", "typed", "sample")
+MAX_NOTE_CHARS = 500
 
 
 def respond(status: int, body: object) -> dict:
@@ -145,7 +155,7 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(413, {"error": "audio too large"})
     if ids.event_epoch_ms(event_id) < int(state.get("lastResetAt", 0)):
         return respond(409, {"error": "upload is older than the last reset"})
-    client = aws.client_key(((event.get("requestContext") or {}).get("http") or {}).get("sourceIp"))
+    client = aws.client_key(_source_ip(event))
     if client and not aws.take_client_quota(client):
         return respond(429, {"error": "this network has sent today's voice notes for the demo; please try again tomorrow"})
     if not aws.take_voice_quota():
@@ -167,6 +177,78 @@ def post_voice_update(sid: str, event: dict) -> dict:
         raise
     aws.add_pending_job(sid, event_id)
     return respond(202, {"eventId": event_id, "status": "TRANSCRIBING"})
+
+
+def _source_ip(event: dict):
+    return ((event.get("requestContext") or {}).get("http") or {}).get("sourceIp")
+
+
+def post_voice_text(sid: str, event: dict) -> dict:
+    """A crew note that is already text: read by the browser's own speech recognition, typed, or a sample.
+
+    No audio upload and no Transcribe, so it works on any AWS plan. The same rule matcher as
+    the Transcribe path reads it (never Bedrock here), and the same EVENT# or NOTE# is written,
+    so the DynamoDB stream re-plans exactly as after a transcribed voice note.
+    """
+    body = _body(event)
+    source = body.get("source")
+    if source not in TEXT_SOURCES:
+        return respond(400, {"error": "source must be one of " + ", ".join(TEXT_SOURCES)})
+    if source == "sample":
+        name = body.get("sample")
+        text = SAMPLE_TEXT.get(name) if isinstance(name, str) else None
+        if text is None:
+            return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLE_TEXT)})
+    else:
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return respond(400, {"error": "text is required"})
+        if len(text) > MAX_NOTE_CHARS:
+            return respond(400, {"error": f"note is longer than {MAX_NOTE_CHARS} characters"})
+        text = text.strip()
+    state = aws.get_or_create_state(sid)
+    _save_timeout(event, sid)
+    client = aws.client_key(_source_ip(event))
+    if client and not aws.take_client_quota(client):
+        return respond(429, {"error": "this network has sent today's notes for the demo; please try again tomorrow"})
+    event_id = ids.new_event_id()
+    update = match_update(load_default_graph(), text)
+    result = aws.apply_crew_note(sid, event_id, state, text, update, source=source)
+    if "skipped" in result:
+        return respond(409, {"error": "session expired; reload the page"})
+    return respond(202 if "event" in result else 200, {
+        "eventId": event_id,
+        "transcript": text,
+        "update": update,
+        "result": "EVENT" if "event" in result else result["note"],
+    })
+
+
+def post_hospital(sid: str, event: dict) -> dict:
+    """The dispatcher marks a hospital closed (or open again). Villages that reach only closed
+    hospitals count as cut off, and the stream re-plans as after a crew report."""
+    body = _body(event)
+    graph = load_default_graph()
+    node = body.get("nodeId")
+    closed = body.get("closed")
+    if not isinstance(node, str) or node not in graph.nodes or not graph.nodes[node].is_hospital:
+        return respond(400, {"error": "unknown hospital nodeId"})
+    if not isinstance(closed, bool):
+        return respond(400, {"error": "closed must be true or false"})
+    update = {"status": "HOSPITAL_CLOSED" if closed else "HOSPITAL_OPEN", "node_id": node, "source": "dashboard"}
+    event_id = ids.new_event_id()
+    state = aws.get_or_create_state(sid)
+    for _attempt in range(3):  # optimistic lock on STATE.updatedAt, as in post_crew_report
+        new_state, _note = apply_crew_update(graph, state, update)
+        if new_state is None:
+            if closed and node not in state.get("closedHospitals", []):
+                return respond(409, {"error": "this is the last open hospital; keep at least one open"})
+            return respond(409, {"error": f"hospital is already {'closed' if closed else 'open'}"})
+        result = aws.record_crew_event(sid, event_id, state, new_state, update)
+        if result in ("OK", "DUPLICATE"):
+            return respond(202, {"eventId": event_id, "nodeId": node, "closed": closed})
+        state = aws.get_or_create_state(sid)
+    return respond(409, {"error": "the state kept changing; please try again"})
 
 
 def post_crew_report(sid: str, event: dict) -> dict:
@@ -214,6 +296,8 @@ ROUTES = {
     "POST /voice-update": post_voice_update,
     "POST /plans/{id}/decision": post_decision,
     "POST /crew-report": post_crew_report,
+    "POST /voice-text": post_voice_text,
+    "POST /hospital": post_hospital,
 }
 
 

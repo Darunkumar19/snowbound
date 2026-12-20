@@ -109,7 +109,7 @@ These go in the README and the video (PLAN.md section 1).
 6. Say “measured in simulation”, never “proven” or “guaranteed”.
 7. No claim that any engineer or department uses or endorses this.
 8. Live ETAs are plan estimates, not tracked progress.
-9. List every AI tool in `AI_TOOLS.md`; credit OSM (ODbL), Census 2011 and Open-Meteo.
+9. List every AI tool in `AI_TOOLS.md`; credit OSM (ODbL) and Census 2011 (Open-Meteo is not used, so it is not credited).
 
 ## Fit to the judging criteria
 

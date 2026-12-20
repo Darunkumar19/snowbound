@@ -168,7 +168,7 @@ def simulate_disturbed(graph: Graph, storm, engine: str, events: list, *, k: flo
                        max_steps: int = 20_000) -> float:
     """Like snowbound_core.simulator.simulate, plus breakdowns and re-blocks. Returns person-hours (inf if stalled).
 
-    Uses the unchanged ``assign``. A machine that breaks drops its job (the road stays blocked),
+    Uses the same ``assign`` as the live planner. A machine that breaks drops its job (the road stays blocked),
     is not planned with until repaired, and then rejoins where it stopped.
     """
     pos = {m.id: m.start_node for m in graph.machines.values()}
@@ -332,10 +332,9 @@ def print_extended(ext: dict) -> None:
          {"scenario": ext["breakdownsAndReblocks"]})
     show("Closure-probability sweep (default is 0.45):", ext["closureProbabilitySweep"])
     show("Other synthetic graph seeds (each graph is a different invented layout):", ext["otherGraphSeeds"])
-    print("\nMeans are person-hours over storms that every engine finished. A stalled run (inf) is counted, not hidden:")
-    print("with re-blocks, a machine can be trapped in a pocket behind a re-blocked road. In the one stalled storm traced,")
-    print("every cut-off village sat in a pocket counted as machine-reachable because of that machine, so the shared")
-    print("assignment loop found no frontier road to clear. All three engines stall; the cause is not checked beyond that storm.")
+    print("\nMeans are person-hours over storms that every engine finished. A stalled run (inf) is counted, not hidden.")
+    print("A machine trapped behind a re-blocked road clears its own way out: the first road on the cheapest way back")
+    print("to a hospital-connected road.")
     print("Measured in simulation on invented graphs; k is the frozen Kullu value. Not real-road results.")
 
 

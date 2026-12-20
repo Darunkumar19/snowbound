@@ -311,6 +311,13 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 .toggle input { accent-color: var(--steel); }
 
 .sim-label { margin-top: 4px; }
+.note-form { display: flex; gap: 8px; margin-top: 10px; }
+.note-form input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.note-form input:focus-visible { outline: 2px solid var(--steel); outline-offset: 1px; }
+.pipeline li.skip { opacity: .45; }
+.mk-hosp.closed .mk-shape { background: var(--inset); color: var(--ink-2); border: 2px dashed var(--ink-2); }
+.mk-hosp.closed .mk-label { text-decoration: line-through; }
 .pl-status { color: var(--ink-2); border-left: 2px solid var(--line); padding-left: 10px; }
 .pl-status .num { color: var(--ink); }
 .voice-result { background: var(--inset); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }

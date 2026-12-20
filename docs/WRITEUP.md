@@ -37,17 +37,18 @@ See the diagram and table in [ARCHITECTURE.md](ARCHITECTURE.md): API Gateway, La
 Transcribe (`hi-IN`), EventBridge, DynamoDB with Streams, Step Functions
 (Standard, callback approval), SNS for escalation emails, SAM, and Amplify Hosting, all in
 `ap-south-1`. Deployed; the planning, approval, timeout and re-plan paths were run on the live
-stack on 19 Dec. **The voice path does not work on the live demo:** Amazon Transcribe is not
-available on the AWS Free plan, so no voice note has gone through end to end. The crew-report
-button sends the same event a transcribed note would, and the Hindi matcher is tested offline
-with typed transcripts. **There is no SMS.** Escalation is an email through SNS, sent only when
+stack on 19 Dec. **Amazon Transcribe is not available on the AWS Free plan**, so recorded audio
+has not gone through Transcribe end to end. Instead, a crew note can be spoken into the
+browser's own speech recognition (Chrome or Edge; Chrome sends the audio to Google), typed, or
+sent as a sample; that text goes to `/voice-text`, the same rule matcher reads it, and the
+DynamoDB stream re-plans as it would after a transcribed note. **There is no SMS.** Escalation is an email through SNS, sent only when
 `EscalationEmail` is set at deploy time.
 
 The transcript is classified into `{road_id, machine_id, status}` by matching the graph's
 own road and machine names (Hindi and Roman) and a few status words such as खुल गई, बंद and
 खराब. The answer is checked against the graph's real road and machine IDs, and anything
-unclear (no road, two roads, a negation) becomes a visible note instead of a change. No AI
-model is used in the product. The stack can switch this step to Amazon Bedrock
+unclear (no road, two roads, a negation) becomes a visible note instead of a change. Snowbound
+runs no AI model; on the Speak path, speech-to-text is done by the browser's speech service. The stack can switch this step to Amazon Bedrock
 (`Extractor=bedrock`); we did not use that in the demo.
 
 ## Honest limits
@@ -61,6 +62,14 @@ model is used in the product. The stack can switch this step to Amazon Bedrock
 - Clearing times and machine speeds are modelling assumptions.
 - ETAs in the live demo are estimates from the plan, not tracked progress.
 - The planner is a heuristic, not an optimal solver. We report where it loses.
+- It has no Kullu-specific code and was run on synthetic graphs of up to about 2,800 roads and
+  61 hospitals (simulation only, `benchmark/scale_test.md`). A new valley needs its own graph,
+  census figures, hospital list and place names. The replay is too large for the Lambda response
+  limit above about 1,500 roads.
+- A hospital can be marked closed from the map; villages that reach only closed hospitals count as
+  cut off. Machines are never tracked live: positions are plan positions.
+- Browser speech recognition quality for Hindi place names has not been checked by a native
+  speaker; typing the note is the fallback.
 - The three sample voice notes are synthetic: Amazon Polly's Hindi voice reading scripted
   lines. They are not field recordings. The Hindi wording has not been checked by a native speaker.
 - No engineer or department uses or endorses this. Authentication (Cognito) is a next step.

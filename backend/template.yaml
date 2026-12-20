@@ -198,6 +198,8 @@ Resources:
         VoiceUpdate: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /voice-update } }
         Decision: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: "/plans/{id}/decision" } }
         CrewReport: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /crew-report } }
+        VoiceText: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /voice-text } }
+        Hospital: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /hospital } }
 
   # ------------------------------------------------------------ async pipeline
   ExtractFunction:

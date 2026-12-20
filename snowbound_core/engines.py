@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Iterable, Mapping
 
 from .graph import Graph
-from .reach import hospital_connected, is_open, machine_reachable, travel_hours
+from .reach import hospital_connected, is_open, machine_reachable, reachable, travel_hours
 
 ENGINES = ("A", "B", "C")
 # Benchmark-only reference: random choice among the same valid moves (same frontier and
@@ -130,13 +130,7 @@ def downstream_region(
             queue.append(nb)
     nodes = frozenset(depth)
     cut = [graph.nodes[n] for n in nodes if graph.nodes[n].is_village and n not in H]
-    t_down = 0.0
-    for eid in blocked:
-        e = graph.edges.get(eid)
-        if e is None or e.is_spine:
-            continue
-        if e.u in nodes and e.v in nodes:  # blocked roads strictly inside the region
-            t_down += clear_h.get(eid, e.clear_time_h)
+    t_down = _blocked_hours_inside(graph, nodes, blocked, clear_h)
     return Region(
         nodes=nodes,
         population=sum(n.population for n in cut),
@@ -144,6 +138,21 @@ def downstream_region(
         critical=any(graph.nodes[n].is_critical and n not in H for n in nodes),
         t_down=t_down,
     )
+
+
+def _blocked_hours_inside(graph: Graph, nodes, blocked, clear_h: Mapping[str, float]) -> float:
+    """Clearing hours of the blocked roads with both ends in ``nodes``.
+
+    Walks the region's own roads, not every blocked road, so it stays cheap on big graphs.
+    Summed in road-id order so the result never depends on set iteration order.
+    """
+    inside = {
+        eid
+        for n in nodes
+        for eid, nb in graph.adj[n]
+        if nb in nodes and eid in blocked and not graph.edges[eid].is_spine
+    }
+    return sum(clear_h.get(eid, graph.edges[eid].clear_time_h) for eid in sorted(inside))
 
 
 def reconnected_villages(graph: Graph, start: str, *, R: set, H: set, blocked: "set | frozenset") -> tuple:
@@ -232,11 +241,7 @@ def second_front_region(
     d_old = _clear_dist(graph, old_sources, nodes, blocked, clear_h)
     mine = frozenset(n for n in nodes if d_new.get(n, math.inf) < d_old.get(n, math.inf))
     cut = [graph.nodes[n] for n in mine if graph.nodes[n].is_village and n not in H]
-    t_down = 0.0
-    for eid in blocked:
-        e = graph.edges.get(eid)
-        if e is not None and not e.is_spine and e.u in mine and e.v in mine:
-            t_down += clear_h.get(eid, e.clear_time_h)
+    t_down = _blocked_hours_inside(graph, mine, blocked, clear_h)
     return Region(
         nodes=mine,
         population=sum(n.population for n in cut),
@@ -244,6 +249,11 @@ def second_front_region(
         critical=any(graph.nodes[n].is_critical and n not in H for n in mine),
         t_down=t_down,
     )
+
+
+def _way_out_hours(graph: Graph, H: set, blocked, clear_h: Mapping[str, float]) -> dict:
+    """Fewest clearing hours from each node to a hospital-connected node (open roads cost 0)."""
+    return _clear_dist(graph, {n: 0.0 for n in H}, set(graph.nodes), blocked, clear_h)
 
 
 def assign(
@@ -255,6 +265,7 @@ def assign(
     free_machines: Mapping[str, str],
     active_positions: Iterable[str] = (),
     in_progress: Iterable[str] = (),
+    closed_hospitals: Iterable[str] = (),
     k: float = DEFAULT_K,
     max_depth=MAX_DEPTH,
 ) -> list:
@@ -264,39 +275,100 @@ def assign(
     active_positions: nodes of every working (not broken) machine, busy ones included.
     in_progress: edges already being cleared; never re-assigned, and their regions
     count as covered so no second machine is sent to the same villages.
+    closed_hospitals: hospital nodes the dispatcher marked closed; villages that reach only
+    those count as cut off.
     """
     if engine not in ENGINES and engine != RANDOM_ENGINE:
         raise ValueError(f"unknown engine {engine!r}")
     blocked = set(blocked)
     salt = ",".join(sorted(blocked))  # makes the random engine's picks depend on the situation
     in_progress = set(in_progress)
-    H = hospital_connected(graph, blocked)
+    H = hospital_connected(graph, blocked, closed_hospitals)
     # R is "places a machine can drive to from the always-open spine". A machine trapped behind
     # a road that blocked again sits in a pocket with no hospital link; counting that pocket as
     # reachable would hide the road out of it (both ends "reachable") and the pocket's villages.
     # Keeping R inside H restores the frontier. When R is already inside H, which holds whenever
-    # no road re-blocks (every Kullu benchmark storm), this changes nothing.
+    # no road re-blocks and no hospital closes (every Kullu benchmark storm), this changes nothing.
     R = machine_reachable(graph, blocked, list(active_positions) + list(free_machines.values())) & H
 
+    # Regions are cached per plan: covering new nodes only changes the regions that contain
+    # them, so the rest are reused. This keeps a plan fast on graphs with thousands of roads.
+    regions: dict = {}
+
     def region_of(outside: str, covered: set) -> Region:
-        return downstream_region(
-            graph, outside, R=R, H=H, covered=covered, blocked=blocked, clear_h=clear_h, max_depth=max_depth
-        )
+        r = regions.get(outside)
+        if r is None:
+            r = regions[outside] = downstream_region(
+                graph, outside, R=R, H=H, covered=covered, blocked=blocked, clear_h=clear_h, max_depth=max_depth
+            )
+        return r
 
     covered: set = set()
+
+    def cover(nodes) -> None:
+        new = set(nodes) - covered
+        if not new:
+            return
+        covered.update(new)
+        for o in [o for o, r in regions.items() if o in new or not new.isdisjoint(r.nodes)]:
+            del regions[o]
+
     fronts: dict = {}  # node just beyond a road being cleared -> clearing hours of that road
     for eid in sorted(in_progress):
         e = graph.edges.get(eid)
-        if e is None or (e.u in R) == (e.v in R):
+        if e is None:
+            continue
+        if (e.u in R) == (e.v in R):
+            if e.u not in R:  # a trapped machine works its way out: its pocket is taken
+                cover(reachable(graph, [e.u, e.v], blocked))
             continue
         outside = e.v if e.u in R else e.u
-        covered |= region_of(outside, covered).nodes
+        cover(region_of(outside, covered).nodes)
         fronts[outside] = min(fronts.get(outside, math.inf), clear_h.get(eid, e.clear_time_h))
 
     travel = {
         mid: travel_hours(graph, blocked, node, graph.machines[mid].speed_kmh)
         for mid, node in free_machines.items()
     }
+    # A free machine outside H (behind a road that blocked again, or cut off from every open
+    # hospital) cannot reach the frontier. Its job is the first road on the cheapest way out
+    # of its pocket, which reconnects the pocket's villages once the way out is clear.
+    pockets = {mid: frozenset(reachable(graph, [node], blocked)) for mid, node in free_machines.items() if node not in H}
+    way_out = _way_out_hours(graph, H, blocked, clear_h) if pockets else {}
+
+    def trapped_candidates(free: Mapping[str, str], used: set) -> list:
+        out = []
+        for mid in sorted(m for m in free if m in pockets):
+            pocket = pockets[mid]
+            if not pocket.isdisjoint(covered):
+                continue  # another machine already works on this pocket
+            best = None
+            for n in sorted(pocket):
+                for eid, nb in graph.adj[n]:
+                    if nb in pocket or eid not in blocked or eid in used or graph.edges[eid].is_spine:
+                        continue
+                    clear = clear_h.get(eid, graph.edges[eid].clear_time_h)
+                    rest = way_out.get(nb, math.inf)
+                    if best is None or (clear + rest, eid) < (best[0] + best[1], best[2]):
+                        best = (clear, rest, eid, n, nb)
+            if best is None or math.isinf(best[1]):
+                continue
+            clear, rest, eid, inside, outside = best
+            cut = [graph.nodes[n] for n in pocket if graph.nodes[n].is_village and n not in H]
+            region = Region(
+                nodes=pocket,
+                population=sum(v.population for v in cut),
+                max_population=max((v.population for v in cut), default=0),
+                critical=any(graph.nodes[n].is_critical for n in pocket),
+                t_down=rest,
+            )
+            if region.population <= 0:
+                continue
+            t = travel[mid][inside]  # inside is in the machine's own pocket
+            s = score(engine, k, region, t, clear, key=f"{salt}|{eid}|{mid}")
+            out.append((-s, t, mid, eid, inside, outside, region, clear))
+        return out
+
     free = dict(free_machines)
     used_edges = set(in_progress)
     out = []
@@ -313,6 +385,8 @@ def assign(
                     continue
                 s = score(engine, k, region, t, clear, key=f"{salt}|{eid}|{mid}")
                 candidates.append((-s, t, mid, eid, inside, outside, region, clear))
+        if pockets:
+            candidates.extend(trapped_candidates(free, used_edges))
         if not candidates:
             # Second front: every way in leads to a pocket another machine already works
             # on. Open another way in where it reaches part of the pocket sooner, rather
@@ -331,8 +405,9 @@ def assign(
                     candidates.append((-s, t, mid, eid, inside, outside, region, clear))
         if not candidates:
             break
-        candidates.sort(key=lambda c: c[:4])
-        neg_s, t, mid, eid, inside, outside, region, clear = candidates[0]
+        # Highest score; ties go to the shorter trip, then machine id, then road id.
+        neg_s, t, mid, eid, inside, outside, region, clear = min(candidates, key=lambda c: c[:4])
+        trapped = mid in pockets and inside in pockets[mid]
         # The facts behind the choice, for the dashboard's "why" text. All come from the
         # numbers the score already used; nothing here changes the choice.
         others = sorted((c[1], c[2]) for c in candidates if c[3] == eid and c[2] != mid)
@@ -343,6 +418,12 @@ def assign(
             "runnerUpStartMin": round(others[0][0] * 60) if others else None,
             "competingRoads": len({c[3] for c in candidates}) - 1,
         }
+        if trapped:
+            why["trappedWayOut"] = True  # the machine is cut off too; this road is its way out
+            # The pocket reconnects when this road opens only if it leads straight to H.
+            reconnects = tuple(sorted(n for n in region.nodes if graph.nodes[n].is_village)) if outside in H else ()
+        else:
+            reconnects = reconnected_villages(graph, outside, R=R, H=H, blocked=blocked)
         out.append(
             Assignment(
                 machine_id=mid,
@@ -351,7 +432,7 @@ def assign(
                 to_node=outside,
                 travel_h=t,
                 clear_h=clear,
-                reconnects=reconnected_villages(graph, outside, R=R, H=H, blocked=blocked),
+                reconnects=reconnects,
                 marginal_population=region.population,
                 score=-neg_s,
                 why=why,
@@ -359,6 +440,7 @@ def assign(
         )
         del free[mid]
         used_edges.add(eid)
-        covered |= region.nodes
-        fronts[outside] = min(fronts.get(outside, math.inf), clear)
+        cover(region.nodes)
+        if not trapped:
+            fronts[outside] = min(fronts.get(outside, math.inf), clear)
     return out

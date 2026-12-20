@@ -29,7 +29,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from . import ids
 from .extraction import build_prompt, match_update, parse_extraction
 from .graph import load_default_graph
-from .state import clamp_timeout, initial_state, plan_for_state
+from .state import apply_crew_update, clamp_timeout, initial_state, plan_for_state
 
 log = logging.getLogger(__name__)
 
@@ -360,6 +360,44 @@ def record_crew_event(session_id: str, event_id: str, old_state: dict, new_state
             return "DUPLICATE"
         return "STALE"
     return "OK"
+
+
+NOTE_TEXT = {
+    "NO_CHANGE": "Crew note understood, but it does not change the road state.",
+    "UNCLEAR": "Could not tell which road or machine the crew meant. Please call the crew.",
+    "FAILED": "Transcription failed. Please call the crew.",
+    "AI_FAILED": "Could not read the voice note right now (service busy or timed out). Please call the crew or send it again.",
+}
+
+
+def apply_crew_note(session_id: str, event_id: str, state: dict, transcript: str, update: Optional[dict],
+                    source: Optional[str] = None) -> dict:
+    """Store what one crew note says, whatever turned it into text (Transcribe, the browser, typing).
+
+    A note that changes the roads or machines becomes EVENT# + new STATE (the stream then
+    re-plans); anything else becomes a NOTE# the dashboard shows. Returns {"event": OK or
+    DUPLICATE}, {"note": kind} or {"skipped": "session expired"}.
+    """
+    said = transcript[:500]
+    if update is None:
+        put_note(session_id, "UNCLEAR", NOTE_TEXT["UNCLEAR"], event_id=event_id, transcriptHi=said)
+        remove_pending_job(session_id, event_id)
+        return {"note": "UNCLEAR"}
+    graph = load_default_graph()
+    stored = {**update, "transcript": said, **({"source": source} if source else {})}
+    for _attempt in range(3):  # optimistic lock on STATE.updatedAt
+        new_state, note_kind = apply_crew_update(graph, state, update)
+        if new_state is None:
+            put_note(session_id, note_kind, NOTE_TEXT[note_kind], event_id=event_id, transcriptHi=said)
+            remove_pending_job(session_id, event_id)
+            return {"note": note_kind}
+        result = record_crew_event(session_id, event_id, state, new_state, stored)
+        if result in ("OK", "DUPLICATE"):
+            return {"event": result}
+        state = get_state(session_id)
+        if state is None:
+            return {"skipped": "session expired"}
+    raise RuntimeError("state kept changing")
 
 
 # ---------------------------------------------------------------- plans

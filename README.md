@@ -119,13 +119,17 @@ Then deploy `frontend/` with Amplify Hosting and redeploy the stack with
 ## Status
 
 Deployed in `ap-south-1` (stack `snowbound`, dashboard on Amplify). Planning, approval,
-timeout escalation and crew reports work on the live stack. The voice path needs Amazon
-Transcribe, which the account cannot use while it is on the AWS Free plan; see the checks below.
+timeout escalation and crew reports work on the live stack. Recorded audio needs Amazon
+Transcribe, which the account cannot use while it is on the AWS Free plan; spoken, typed and
+sample notes go through `/voice-text` instead and need no Transcribe (see below).
+`/voice-text` and `/hospital` are new routes: they work on the live site after the next
+`sam deploy` and Amplify upload.
 
 - `snowbound_core/data/kullu_valley_graph.json` is the real graph (see "Graph data" below).
 - Pick the demo storm with `--find-demo` (tuning seeds only). The sample clips must name
   roads that are blocked in the chosen storm.
 - Transcribe is billed per job and the API is public, so `/voice-update` allows 3 notes in flight per session and `VoiceJobsPerDay` (default 200) per UTC day for the whole stack. Set `AllowedOrigin` to the Amplify URL before sharing the link.
+- Another valley: set `SNOWBOUND_GRAPH` on the Lambdas to a version-2 graph file (`contracts/graph.json`). The planner has no Kullu-specific code; see [benchmark/scale_test.md](benchmark/scale_test.md) for runs on synthetic graphs of up to about 2,800 roads and 61 hospitals, and its limits.
 - Crew transcripts are classified by a rule matcher on the graph's aliases (`snowbound_core/extraction.py`). Bedrock is an optional switch (`Extractor=bedrock`); its `bedrock:InvokeModel` permission is on `*` and should be narrowed if it is ever turned on.
 - The map uses OpenFreeMap vector tiles (Positron style) through MapLibre GL and the
   `@maplibre/maplibre-gl-leaflet` bridge. Design rules are in [docs/DESIGN.md](docs/DESIGN.md).
@@ -147,7 +151,9 @@ Never record the live AWS part of the video in fixture mode.
 
 ## Known status of the live demo
 
-- **Voice notes:** blocked on the AWS Free plan (Transcribe is unavailable). The sample voice buttons and the recorder will show a friendly "unavailable" message until the account is on the Paid plan. The Hindi matcher (`snowbound_core/extraction.py`) is tested offline with typed transcripts only, not with real Transcribe output.
+- **Voice notes without Transcribe:** **Speak** uses the browser's own speech recognition (Web Speech API, `hi-IN`; Chrome and Edge, and Chrome sends the audio to Google to turn it into text). The text goes to `POST /voice-text`, where the same rule matcher reads it and the same EVENT# or NOTE# is written, so the DynamoDB stream re-plans exactly as after a transcribed note. The crew's note can also be **typed** (Hindi, Hinglish or English, for example "naggar road khul gayi"), and the three **sample** buttons send the Hindi text of the sample clips. None of these need a paid AWS plan. Browsers without speech recognition (Firefox) fall back to recording audio for Transcribe.
+- **Recorded or uploaded audio:** still goes through Amazon Transcribe, which is blocked on the AWS Free plan; the dashboard says so instead of showing an error.
+- **Hospital closures:** click a hospital on the map and choose "Mark hospital closed". Villages that reach only closed hospitals count as cut off, and the stream re-plans. The last open hospital cannot be closed. Reset reopens them all.
 - **Alerts:** there is no SMS. When a plan is not approved in time it is escalated by **email only**, through an Amazon SNS topic, and only if `EscalationEmail` was set at deploy time.
 - **Crew reports:** the dashboard's "Crew reports cleared" button writes the same event a voice note would and starts a re-plan.
 
@@ -159,7 +165,7 @@ Checks we have run. Facts marked "docs" were read from AWS documentation on 17 D
 |---|---|---|---|
 | Zero spend budget emailing the team | n/a | "My Zero-Spend Budget" exists ($1). | Claude, 19 Dec |
 | Bedrock: Amazon Nova Lite in Mumbai (optional) | Not in-region. Use the APAC inference profile `apac.amazon.nova-lite-v1:0` | Blocked: "Operation not allowed" in the playground, so the demo uses the rule matcher | Deepak, 18 Dec |
-| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | Blocked: `SubscriptionRequiredException`. The account is on the AWS Free plan and Transcribe needs the Paid plan, so **voice notes do not work on the live demo until the account is upgraded**. Use the "Crew reports cleared" buttons; the rule matcher itself is tested offline | Claude, 19 Dec |
+| Transcribe batch job, Hindi (`hi-IN`) | Supported for batch and streaming | Blocked: `SubscriptionRequiredException`. The account is on the AWS Free plan and Transcribe needs the Paid plan, so **recorded audio does not work on the live demo until the account is upgraded**. Spoken (browser), typed and sample notes use `/voice-text` and do not need Transcribe | Claude, 19 Dec; updated 20 Dec |
 
 ## AI tools used
 

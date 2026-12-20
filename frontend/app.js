@@ -241,9 +241,30 @@ function roadPopup(e) {
   return box;
 }
 
+const closedHospitals = () => new Set(replaying ? [] : current?.closedHospitals || []);
+
+function hospitalPopup(n) {
+  const box = popupShell(n.name, "Hospital");
+  const closed = closedHospitals().has(n.id);
+  box.append(popRow("Status", closed ? "Marked closed by the dispatcher" : "Open", closed ? "bad" : "good"));
+  if (!replaying && current) {
+    const b = el("button", closed ? "Reopen hospital" : "Mark hospital closed", "btn btn-quiet btn-sm btn-wide");
+    b.type = "button";
+    b.title = "Villages that can reach only closed hospitals count as cut off, and Snowbound re-plans.";
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      map.closePopup();
+      act(() => api("POST", "/hospital", { nodeId: n.id, closed: !closed }), b, "Saving...");
+    };
+    box.append(b);
+  }
+  return box;
+}
+
 function nodePopup(n) {
   const k = nodeKind(n);
-  if (k !== "village") return popupShell(n.name, k === "hosp" ? "Hospital" : k === "depot" ? "Machine depot" : "Town or junction");
+  if (k === "hosp") return hospitalPopup(n);
+  if (k !== "village") return popupShell(n.name, k === "depot" ? "Machine depot" : "Town or junction");
   const cut = lastCut && lastCut.has(n.id);
   const box = popupShell(n.name, `About ${fmt(n.population)} people (Census 2011, approximate)`);
   box.append(popRow("Status", cut ? "Cut off from every hospital" : "Can reach a hospital", cut ? "bad" : "good"));
@@ -406,7 +427,8 @@ function cutOffFromState(blocked) {
     (adj[e.u] ||= []).push(e.v);
     (adj[e.v] ||= []).push(e.u);
   }
-  const seen = new Set(graph.nodes.filter((n) => n.isHospital).map((n) => n.id));
+  const closed = closedHospitals();
+  const seen = new Set(graph.nodes.filter((n) => n.isHospital && !closed.has(n.id)).map((n) => n.id));
   const queue = [...seen];
   while (queue.length) for (const nb of adj[queue.shift()] || []) if (!seen.has(nb)) { seen.add(nb); queue.push(nb); }
   return graph.nodes.filter((n) => n.population > 0 && !n.isHospital && !seen.has(n.id)).map((n) => n.id);
@@ -456,6 +478,10 @@ function render(s) {
     setHeadline(popOf(cut), cut.length, s.blockedEdges.length);
     const machines = Object.fromEntries(s.machines.map((m) => [m.id, m]));
     paint(s.blockedEdges, cut, s.machines.filter((m) => m.edgeId).map((m) => m.edgeId), machines);
+  }
+  const closed = closedHospitals();
+  for (const n of graph.nodes) {
+    if (n.isHospital) nodeMarkers[n.id]?.getElement()?.querySelector(".mk-hosp")?.classList.toggle("closed", closed.has(n.id));
   }
   renderPlan(s.currentPlan);
   renderVoice(s);
@@ -710,6 +736,7 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
+const VIA_TEXT = { browser: " (spoken, read by the browser)", typed: " (typed)", sample: " (sample text)" };
 const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR", INFO: "NOTE" };
 const NEEDS_CALL = new Set(["UNCLEAR", "FAILED", "ESCALATED", "ERROR"]);
 function renderNotes(notes, events) {
@@ -719,11 +746,14 @@ function renderNotes(notes, events) {
   const items = [
     ...(events || []).map((e) => ({
       // "dashboard": the dispatcher pressed "Crew reports cleared". Say so, so it never reads as a voice note.
-      ...(e.source === "dashboard"
+      ...(e.source === "dashboard" && e.nodeId
+        ? { t: Date.parse(e.ts), kind: "REPORT", tx: undefined,
+            text: `Entered by the dispatcher: ${graph.nodeById[e.nodeId]?.name || e.nodeId} hospital ${e.status === "HOSPITAL_CLOSED" ? "marked closed. Villages that reach only closed hospitals count as cut off." : "open again."}` }
+        : e.source === "dashboard"
         ? { t: Date.parse(e.ts), kind: "REPORT", tx: undefined,
             text: `Entered by the dispatcher: crew reported ${roadName(e.roadId)} cleared${e.machineId ? ` (${e.machineId})` : ""}. No voice note.` }
         : { t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
-            text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", ") }),
+            text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", ") + (VIA_TEXT[e.source] || "") }),
     })),
     ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
@@ -809,7 +839,14 @@ function renderBench(b) {
 
 // ------------------------------------------------------------------ voice note and the AWS pipeline strip
 // Each step lights from a real signal in GET /state (docs/DESIGN.md section 3), never from a timer.
-let voice = null; // { eventId, startedAt, label, phase, error }
+let voice = null; // { eventId, startedAt, label, phase, error, via: audio | browser | typed | sample, heard }
+// Step 2 of the strip says what turned the note into text: Transcribe for audio, else the browser or nobody.
+const READER = { audio: ["Transcribe", "hi-IN"], browser: ["Speech", "in browser"], typed: ["Typed", "no audio"], sample: ["Sample", "text"] };
+function setReader(via) {
+  const [name, sub] = READER[via] || READER.audio;
+  $("pl-reader").textContent = name;
+  $("pl-reader-sub").textContent = sub;
+}
 const STEPS = ["s3", "transcribe", "extract", "sfn", "plan"];
 
 function setPipeline(states, text) {
@@ -821,31 +858,45 @@ function setPipeline(states, text) {
 
 function renderVoice(s) {
   if (!voice) return;
+  const audio = !voice.via || voice.via === "audio";
+  setReader(voice.via);
   const secs = Math.round((Date.now() - voice.startedAt) / 1000);
   const elapsed = el("span", `${secs} s`, "mono");
   if (voice.phase === "recording") return setPipeline({}, "Recording... press Stop & send when done (20 s max).");
-  if (voice.phase === "uploading") return setPipeline({ s3: "active" }, `Uploading ${voice.label} to S3...`);
-  if (voice.phase === "error") return setPipeline({ s3: "stop" }, voice.error);
+  if (voice.phase === "listening") {
+    if (!voice.heard) return setPipeline({ s3: "skip", transcribe: "active" }, "Listening... say the crew's note in Hindi, then pause. Press Stop when done.");
+    const heard = el("span", voice.heard, "tx");
+    heard.lang = "hi";
+    return setPipeline({ s3: "skip", transcribe: "active" }, ["Heard: ", heard]);
+  }
+  if (voice.phase === "uploading") {
+    return audio
+      ? setPipeline({ s3: "active" }, `Uploading ${voice.label} to S3...`)
+      : setPipeline({ s3: "skip", transcribe: "done", extract: "active" }, `Reading ${voice.label}...`);
+  }
+  if (voice.phase === "error") return setPipeline(audio ? { s3: "stop" } : { s3: "skip", transcribe: "stop" }, voice.error);
   if (voice.phase === "unavailable") return setPipeline({}, voice.error); // not a failure of the app: plain text, no red step
 
   const pending = (s.pendingVoiceJobs || []).includes(voice.eventId);
   const event = (s.events || []).find((e) => e.eventId === voice.eventId);
   const since = voice.startedAt - 5000;
   const note = !event && (s.notes || []).find((n) => Date.parse(n.ts) >= since && ["UNCLEAR", "NO_CHANGE", "FAILED"].includes(n.kind));
+  const front = audio ? { s3: "done", transcribe: "done" } : { s3: "skip", transcribe: "done" };
   if (pending || (!event && !note)) {
     voice.phase = "transcribing";
+    if (!audio) return setPipeline({ ...front, extract: "active" }, "Saving the crew update...");
     return setPipeline({ s3: "done", transcribe: "active" }, ["Transcribing Hindi audio and matching road names, ", elapsed, " (usually 20-30 s)"]);
   }
   voice.phase = "done";
   showVoiceResult(event, note);
   if (note) {
-    const failedAt = note.kind === "FAILED" && /Transcription/i.test(note.message) ? "transcribe" : "extract";
-    const st = { s3: "done", transcribe: failedAt === "transcribe" ? "stop" : "done" };
-    if (failedAt === "extract") st.extract = "stop";
+    const st = audio && note.kind === "FAILED" && /Transcription/i.test(note.message)
+      ? { s3: "done", transcribe: "stop" }
+      : { ...front, extract: "stop" };
     return setPipeline(st, note.message);
   }
   const p = s.currentPlan && s.currentPlan.triggerEventId === voice.eventId ? s.currentPlan : null;
-  const st = { s3: "done", transcribe: "done", extract: "done" };
+  const st = { ...front, extract: "done" };
   if (!p) {
     st.sfn = s.replanPending ? "active" : "";
     return setPipeline(st, s.replanPending ? "Crew update saved. Re-planning..." : "Crew update saved.");
@@ -870,8 +921,8 @@ function showVoiceResult(event, note) {
   $("vr-status").textContent = event?.status || (note ? note.kind.replace("_", " ") : "-");
 }
 
-function startVoice(label) {
-  voice = { eventId: null, startedAt: Date.now(), label, phase: "uploading" };
+function startVoice(label, via = "audio") {
+  voice = { eventId: null, startedAt: Date.now(), label, phase: "uploading", via };
   $("voice-result").hidden = true;
   renderVoice(current || {});
 }
@@ -982,20 +1033,98 @@ $("reset").onclick = (e) => act(async () => {
   voice = null; localNotes.length = 0;
   exitReplay();
   $("voice-result").hidden = true;
+  setReader("audio");
   setPipeline({}, "No voice note yet.");
 }, e.currentTarget, "Resetting...");
-document.querySelectorAll(".sample").forEach((b) => {
-  b.onclick = () => act(async () => {
-    startVoice(`sample clip "${b.textContent.toLowerCase()}"`);
-    $("voice-block").scrollIntoView({ behavior: "smooth", block: "start" });
-    try { voiceAccepted(await api("POST", "/voice-update", { source: "sample", sample: b.dataset.sample })); }
+// A note that is already text (spoken and read by the browser, typed, or a sample) goes to
+// /voice-text: no upload, no Transcribe, same road matcher and the same re-plan.
+function sendText(body, via, label, button) {
+  return act(async () => {
+    startVoice(label, via);
+    try { voiceAccepted(await api("POST", "/voice-text", body)); }
     catch (err) { voiceFailed(err); } // shown in the voice panel and the log, no banner
-  }, b, "Sending...");
+  }, button, "Sending...");
+}
+document.querySelectorAll(".sample").forEach((b) => {
+  b.onclick = () => {
+    $("voice-block").scrollIntoView({ behavior: "smooth", block: "start" });
+    sendText({ source: "sample", sample: b.dataset.sample }, "sample", `sample note "${b.textContent.toLowerCase()}"`, b);
+  };
 });
+$("note-form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("note-text").value.trim();
+  if (!text) { $("note-text").focus(); return; }
+  $("note-text").value = "";
+  sendText({ source: "typed", text }, "typed", "your typed note", $("note-send"));
+};
 
-// Recording: MediaRecorder -> presigned POST to S3 -> /voice-update
+// Speak: the browser's own speech recognition (Web Speech API, Hindi) turns speech into text.
+// Browsers without it (Firefox, for one) fall back to recording audio for Transcribe.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SPEECH_ERROR = {
+  "not-allowed": "Microphone permission was refused. Allow the microphone, or type the note.",
+  "service-not-allowed": "This browser does not allow speech recognition here. Type the note instead.",
+  "network": "The browser's speech service could not be reached. Type the note instead.",
+  "no-speech": "Did not hear anything. Press Speak and try again, or type the note.",
+  "audio-capture": "No microphone found. Type the note instead.",
+  "language-not-supported": "This browser cannot recognise Hindi. Type the note instead.",
+};
+let listening = null;
+function speak() {
+  if (listening) { listening.stop(); return; }
+  const rec = new Speech();
+  rec.lang = "hi-IN";
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  let said = "";
+  voice = { phase: "listening", startedAt: Date.now(), via: "browser", heard: "" };
+  $("voice-result").hidden = true;
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) said += e.results[i][0].transcript;
+      else interim += e.results[i][0].transcript;
+    }
+    voice.heard = `${said} ${interim}`.trim();
+    renderVoice(current || {});
+  };
+  rec.onerror = (e) => {
+    if (e.error === "aborted") return;
+    voice.phase = "error";
+    voice.error = SPEECH_ERROR[e.error] || `Speech recognition stopped (${e.error}). Type the note instead.`;
+    localNotes.push({ t: Date.now(), kind: "ERROR", text: voice.error });
+    renderVoice(current || {});
+  };
+  rec.onend = () => {
+    listening = null;
+    $("record").classList.remove("recording");
+    $("record-label").textContent = "Speak";
+    if (voice?.phase !== "listening") return; // an error is already on screen
+    const text = (said || voice.heard || "").trim();
+    if (!text) {
+      voice.phase = "error";
+      voice.error = SPEECH_ERROR["no-speech"];
+      return renderVoice(current || {});
+    }
+    sendText({ source: "browser", text }, "browser", "what you said");
+  };
+  listening = rec;
+  rec.start();
+  $("record").classList.add("recording");
+  $("record-label").textContent = "Stop · listening";
+  renderVoice(current || {});
+}
+if (!Speech) {
+  $("record-label").textContent = "Record";
+  $("voice-how").textContent = "This browser has no speech recognition, so Record sends audio through Amazon Transcribe (needs a paid AWS plan). Type the crew's note instead, or open the page in Chrome or Edge to speak it.";
+}
+
+// Recording: MediaRecorder -> presigned POST to S3 -> /voice-update (Transcribe)
 let recorder = null, chunks = [], recTimer = null;
 $("record").onclick = async () => {
+  if (Speech) { speak(); return; }
   if (recorder && recorder.state === "recording") { recorder.stop(); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
