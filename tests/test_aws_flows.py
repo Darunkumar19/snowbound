@@ -589,3 +589,142 @@ def test_content_security_policy_allows_the_inline_theme_script():
         digest = base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode()
         assert f"'sha256-{digest}'" in csp
     assert "'unsafe-eval'" not in csp and "object-src 'none'" in csp
+
+
+# ------------------------------------------------------------------ review fixes (20 Dec)
+
+
+def _replan_module():
+    spec = importlib.util.spec_from_file_location("replan_app", ROOT / "backend" / "functions" / "replan" / "app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _stream_record(event_id):
+    return {"dynamodb": {"Keys": {"PK": {"S": aws.pk(SID)}, "SK": {"S": f"EVENT#{event_id}"}}}}
+
+
+def test_event_from_before_a_reset_does_not_plan_on_the_fresh_session(env):
+    old_event = ids.new_event_id(aws.now_ms() - 5000)  # written, then Reset before the stream delivered it
+    aws.reset_session(SID)
+    out = _replan_module().handler({"Records": [_stream_record(old_event)]}, None)
+    assert out["results"][0]["created"] is False
+    state = aws.get_state(SID)
+    assert state.get("currentPlanId") is None and aws.latest_items(SID, "PLAN#") == [] and _executions() == []
+
+
+def test_event_after_a_reset_still_plans(env):
+    aws.reset_session(SID)
+    new_event = ids.new_event_id(aws.now_ms() + 1)
+    out = _replan_module().handler({"Records": [_stream_record(new_event)]}, None)
+    assert out["results"][0]["created"] is True
+    assert aws.get_state(SID)["currentPlanId"] == ids.plan_id_for_event(new_event)
+
+
+def test_refused_write_requests_do_not_use_up_the_daily_cap(env, monkeypatch):
+    monkeypatch.setenv("WRITES_PER_IP_PER_DAY", "2")
+    api = _api()
+
+    def post(route, body):
+        event = {"routeKey": route, "headers": {"x-session-id": SID}, "body": json.dumps(body),
+                 "requestContext": {"http": {"sourceIp": "203.0.113.9"}}}
+        return api.handler(event, None)["statusCode"]
+
+    blocked = aws.get_state(SID)["blockedEdges"][0]
+    refused = [post("POST /hospital", {"nodeId": "nope", "closed": True}),       # 400 bad node
+               post("POST /hospital", {"nodeId": "N_JARI", "closed": False}),    # 409 already open
+               post("POST /crew-report", {"roadId": blocked}),                   # 409 nobody clearing it
+               post("POST /crew-report", "[" * 100_000)]                         # 400 nested body
+    assert refused == [400, 409, 409, 400]
+    # the two real writes still fit in the cap, and the third is refused
+    assert [post("POST /hospital", {"nodeId": "N_JARI", "closed": c}) for c in (True, False)] == [202, 202]
+    assert post("POST /plans", {}) == 429
+
+
+def test_refused_sample_voice_note_copies_nothing_into_the_bucket(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "1")
+    s3 = boto3.client("s3", region_name="ap-south-1")
+    s3.create_bucket(Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    mod = _load_api()
+    s3.put_object(Bucket="snowbound-test-bucket", Key=mod.SAMPLES["cleared"], Body=b"x")
+    assert aws.take_client_quota(aws.client_key("203.0.113.7"))  # this network's one note is used
+    assert _voice_from(mod, "203.0.113.7")["statusCode"] == 429
+    keys = [o["Key"] for o in s3.list_objects_v2(Bucket="snowbound-test-bucket").get("Contents", [])]
+    assert not any(k.startswith("uploads/") for k in keys)
+
+
+def test_missing_sample_clip_gives_the_quota_back(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "1")
+    boto3.client("s3", region_name="ap-south-1").create_bucket(
+        Bucket="snowbound-test-bucket", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    mod = _load_api()
+    assert _voice_from(mod, "203.0.113.7")["statusCode"] == 503
+    assert _voice_from(mod, "203.0.113.7")["statusCode"] == 503  # not 429: the first one was refunded
+
+
+def test_text_note_on_an_expired_session_gives_the_quota_back(env, monkeypatch):
+    monkeypatch.setenv("VOICE_JOBS_PER_IP_PER_DAY", "1")
+    api = _api()
+    monkeypatch.setattr(aws, "apply_crew_note", lambda *a, **k: {"skipped": "session expired"})
+    event = {"routeKey": "POST /voice-text", "headers": {"x-session-id": SID},
+             "body": json.dumps({"source": "sample", "sample": "cleared"}),
+             "requestContext": {"http": {"sourceIp": "203.0.113.7"}}}
+    assert api.handler(event, None)["statusCode"] == 409
+    assert aws.take_client_quota(aws.client_key("203.0.113.7"))  # the slot is free again
+
+
+@pytest.mark.parametrize("code,expected", [("InvalidToken", "SUPERSEDED"), ("TaskDoesNotExist", "SUPERSEDED"),
+                                           ("TaskTimedOut", "APPROVING")])
+def test_decision_on_a_workflow_that_is_gone_does_not_leave_the_plan_stuck(env, monkeypatch, code, expected):
+    plan_id = ids.plan_id_for_event("1734400000000-e1e2e3")
+    aws.plan_and_start(SID, plan_id, "EVENT", "1734400000000-e1e2e3")
+    aws.store_task_token(SID, plan_id, "token-1", "arn:x")
+
+    def gone(**kwargs):
+        raise ClientError({"Error": {"Code": code, "Message": "gone"}}, "SendTaskSuccess")
+
+    monkeypatch.setattr(aws.sfn(), "send_task_success", gone)
+    status, body = aws.decide(SID, plan_id, "APPROVE")
+    assert status == 409 and body["code"] == code
+    # A timed-out task is closed by the workflow's own Escalate state, which accepts APPROVING.
+    assert aws.get_plan(SID, plan_id)["status"] == expected
+
+
+def test_one_caller_cannot_open_unlimited_sessions(env, monkeypatch):
+    monkeypatch.setenv("SESSIONS_PER_IP_PER_DAY", "2")
+    api = _api()
+
+    def get_state(sid, ip="203.0.113.7"):
+        event = {"routeKey": "GET /state", "headers": {"x-session-id": sid},
+                 "requestContext": {"http": {"sourceIp": ip}}}
+        return api.handler(event, None)["statusCode"]
+
+    sids = ["%08x-0000-4000-8000-000000000000" % i for i in range(3)]
+    assert [get_state(s) for s in sids] == [200, 200, 429]
+    assert aws.get_state(sids[2]) is None  # nothing was written for the refused one
+    assert get_state(sids[0]) == 200       # an existing session is never refused
+    assert get_state(SID) == 200           # nor one made before (the fixture's)
+    assert get_state(sids[2], "198.51.100.9") == 200  # another caller still can
+
+
+def test_ipv6_callers_share_one_cap_per_64():
+    a = aws.client_key("2001:db8:1:2:aaaa::1")
+    assert a == aws.client_key("2001:db8:1:2:ffff:ffff:ffff:ffff")
+    assert a != aws.client_key("2001:db8:1:3::1")
+    assert aws.client_key("::ffff:203.0.113.7") == aws.client_key("203.0.113.7")
+    assert aws.client_key("203.0.113.7") != aws.client_key("203.0.113.8")
+
+
+def test_escalation_emails_stop_at_the_daily_cap_but_the_note_is_still_written(env, monkeypatch):
+    monkeypatch.setenv("ESCALATION_EMAILS_PER_DAY", "1")
+    topic = boto3.client("sns").create_topic(Name="esc")["TopicArn"]
+    monkeypatch.setenv("ESCALATION_TOPIC_ARN", topic)
+    sent = []
+    monkeypatch.setattr(aws.sns(), "publish", lambda **kw: sent.append(kw))
+    for suffix in ("f1f2f3", "f4f5f6"):
+        plan_id = ids.plan_id_for_event(f"1734400000000-{suffix}")
+        aws.plan_and_start(SID, plan_id, "EVENT", f"1734400000000-{suffix}")
+        assert aws.plan_outcome(SID, plan_id, "ESCALATE") == "ESCALATED"
+    assert len(sent) == 1
+    assert sum(n["kind"] == "ESCALATED" for n in aws.latest_items(SID, "NOTE#")) == 2
