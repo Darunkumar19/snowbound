@@ -28,6 +28,7 @@ sam deploy --stack-name snowbound --region ap-south-1 \
     AllowedOrigin=https://main.d24abmps0njdwd.amplifyapp.com \
     EscalationEmail=you@example.com \
     VoiceJobsPerDay=200 VoiceJobsPerIpPerDay=50 WritesPerIpPerDay=300 \
+    SessionsPerIpPerDay=500 EscalationEmailsPerDay=50 \
     Extractor=rules
 ```
 
@@ -42,6 +43,8 @@ sam deploy --stack-name snowbound --region ap-south-1 \
 | `VoiceJobsPerDay` | `200` | Stack-wide cap on Transcribe jobs per UTC day. |
 | `VoiceJobsPerIpPerDay` | `50` | Per-caller-IP cap per UTC day (the IP is stored only as a salted daily hash). A judging room often shares one IP, so keep it above the number of people testing. |
 | `WritesPerIpPerDay` | `300` | Per-caller-IP cap per UTC day on `POST /plans`, `/hospital` and `/crew-report` together. Each starts a re-plan and a Step Functions execution, so this bounds what one script can cost. Exists from the security-hardening change on; leave it out before that. |
+| `SessionsPerIpPerDay` | `500` | Per-caller cap per UTC day on new sessions (any UUID starts one and writes a DynamoDB item). A browser keeps its session id, so people never meet it. Exists from the review-fixes change on; leave it out before that. |
+| `EscalationEmailsPerDay` | `50` | Stack-wide cap per UTC day on escalation emails. Past it the dashboard still shows the escalation; only the mail is skipped. Exists from the review-fixes change on. |
 | `IpHashSalt` | empty | Optional secret salt (`NoEcho`) for that hash. Empty uses the random ID inside the stack's ARN. Not echoed back by AWS, so keep your own copy and pass it each time. |
 | `VocabularyName` | empty | Optional Transcribe custom vocabulary. |
 
@@ -95,6 +98,19 @@ aws amplify get-job --app-id <appId> --branch-name main --job-id <jobId> --regio
 
 `frontend/config.js` is in `.gitignore` and stays out of the repo. It is generated from the stack outputs and shipped only inside the zip. To publish a frontend change, rebuild the zip and repeat the last four commands (`create-deployment` onwards).
 
+## Security headers
+
+The page sets its Content-Security-Policy in a `<meta>` tag, which cannot set `frame-ancestors`, and
+Amplify adds no security headers by default. Apply [customHttp.yml](../customHttp.yml) to the app once
+(it adds HSTS, `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff`, `Referrer-Policy` and a
+`Permissions-Policy` that keeps the microphone for this page). A manual zip deploy does not read the file
+from the zip; the setting is kept on the app, so later deployments keep it:
+
+```bash
+aws amplify update-app --app-id <appId> --region ap-south-1 --custom-headers file://customHttp.yml
+curl -sI https://main.<appId>.amplifyapp.com/ | grep -iE "strict-transport|frame|nosniff|permissions"
+```
+
 ## Lock CORS to the dashboard
 
 `AllowedOrigin` defaults to `*`. After the Amplify URL exists, redeploy with it (no trailing slash) using the full command in Steps, which already passes `AllowedOrigin` together with `EscalationEmail` and the caps. Do not run a deploy with `AllowedOrigin` alone: every parameter you leave out resets to its default (see above). For the first CORS lock-down only the HTTP API and bucket CORS rules changed.
@@ -127,13 +143,17 @@ results are summarised in the security-hardening pull request. What holds, and w
   stored under it, so one visitor cannot read, approve, close hospitals in or reset another visitor's session
   without that id. Closing a hospital changes only the caller's own session, never the shared demo.
 - **Cost limits.** Per-route throttles in the template, plus daily per-caller caps (salted IP hash): voice notes
-  (`VoiceJobsPerIpPerDay`), Transcribe stack-wide (`VoiceJobsPerDay`) and re-plan starts (`WritesPerIpPerDay`).
-  `/voice-text` and `/hospital` are not in `RouteSettings` yet because a route must exist before it can be
-  throttled there; add them after the first deploy that creates them.
+  (`VoiceJobsPerIpPerDay`), Transcribe stack-wide (`VoiceJobsPerDay`), re-plan starts (`WritesPerIpPerDay`),
+  new sessions (`SessionsPerIpPerDay`) and escalation emails stack-wide (`EscalationEmailsPerDay`). A request
+  the API refuses (400/409) gives its write slot back. An IPv6 caller counts as its /64. API Gateway throttles
+  are shared by all callers, and AWS WAF cannot be attached to an HTTP API, so a determined flood from many
+  addresses can still use up a route's rate for everyone; that needs CloudFront + WAF in front of the API.
 - **Browser.** The page sets no HTML from data (`textContent` only) and carries a Content-Security-Policy
   `<meta>`: scripts from the site and unpkg (with SRI) only, the one inline script by hash, no `eval`, API
-  calls only to `*.amazonaws.com`. A `<meta>` cannot set `frame-ancestors`; to stop the page being framed,
-  add `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` as Amplify custom
-  headers (App settings, Custom headers).
+  calls only to `*.amazonaws.com`. A `<meta>` cannot set `frame-ancestors`; the response headers in
+  [customHttp.yml](../customHttp.yml) do (see "Security headers" above).
+- **Storage and IAM.** The bucket blocks public access and refuses non-HTTPS requests. `StartTranscriptionJob`
+  may only write into the stack's bucket. `states:SendTaskSuccess` stays on `*` because IAM lists no resource
+  type for it.
 - **Not covered:** a load test on the live stack, AWS account settings (IAM users, MFA, billing alarms beyond
   the zero-spend budget), and anything under `?fixture=1`, which runs only in the browser on canned data.
