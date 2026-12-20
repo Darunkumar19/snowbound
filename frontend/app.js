@@ -758,7 +758,7 @@ function renderNotes(notes, events) {
     ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
   ].filter((i) => !Number.isNaN(i.t)).sort((a, b) => b.t - a.t);
-  if (!items.length) { ul.append(el("li", "Nothing yet.", "muted")); return; }
+  if (!items.length) { ul.append(el("li", "Crew notes and plan decisions show up here.", "muted")); return; }
   for (const i of items.slice(0, 12)) {
     const li = el("li");
     li.append(el("span", clock(i.t), "t"));
@@ -1036,7 +1036,7 @@ $("reset").onclick = (e) => act(async () => {
   exitReplay();
   $("voice-result").hidden = true;
   setReader("audio");
-  setPipeline({}, "No voice note yet.");
+  setPipeline({}, "No crew note yet. Speak, type one, or send a sample.");
 }, e.currentTarget, "Resetting...");
 // A note that is already text (spoken and read by the browser, typed, or a sample) goes to
 // /voice-text: no upload, no Transcribe, same road matcher and the same re-plan.
@@ -1136,6 +1136,7 @@ async function speakLocally(blob, label) {
 if (!LOCAL_STT) {
   $("record-label").textContent = "Record";
   $("voice-how").textContent = "This browser cannot run the speech model, so Record sends audio through Amazon Transcribe (needs a paid AWS plan). Type the crew's note instead, or open the page in a current Chrome, Edge or Firefox.";
+  $("voice-how").closest("details").open = true;  // this one matters, so show it unfolded
 }
 
 // Recording: MediaRecorder, then speech to text on this device (or Transcribe as the fallback).
