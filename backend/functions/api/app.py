@@ -130,6 +130,7 @@ def post_voice_update(sid: str, event: dict) -> dict:
     _save_timeout(event, sid)
     if len(pending_voice_jobs(state, aws.now_ms())) >= aws.MAX_PENDING_VOICE_JOBS:
         return respond(429, {"error": "wait for the voice notes already being read"})
+    sample = None
     if body.get("source") == "sample":
         name = body.get("sample")
         sample = SAMPLES.get(name) if isinstance(name, str) else None
@@ -137,13 +138,6 @@ def post_voice_update(sid: str, event: dict) -> dict:
             return respond(400, {"error": "unknown sample", "allowed": sorted(SAMPLES)})
         event_id = ids.new_event_id()
         key = aws.upload_key(sid, event_id, sample.rsplit(".", 1)[1])
-        try:
-            aws.copy_sample(sample, key)
-        except aws.ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
-                log.warning("sample clip %s not uploaded; run scripts/upload_samples.sh", sample)
-                return respond(503, {"error": "This sample clip is not uploaded yet. Record or upload a voice note instead."})
-            raise
     else:
         event_id = body.get("eventId")
         key = body.get("key")
@@ -165,12 +159,26 @@ def post_voice_update(sid: str, event: dict) -> dict:
         if client:
             aws.refund_client_quota(client)
         return respond(429, {"error": "today's voice-note limit for this demo is used up; try again tomorrow"})
+
+    def refund() -> None:  # no job started, so it does not count against today's limits
+        aws.refund_voice_quota()
+        if client:
+            aws.refund_client_quota(client)
+
+    if sample is not None:
+        # Copied only after the quota checks, so a refused request leaves no object in the bucket.
+        try:
+            aws.copy_sample(sample, key)
+        except aws.ClientError as exc:
+            refund()
+            if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                log.warning("sample clip %s not uploaded; run scripts/upload_samples.sh", sample)
+                return respond(503, {"error": "This sample clip is not uploaded yet. Record or upload a voice note instead."})
+            raise
     try:
         aws.start_transcription(sid, event_id, key)
     except aws.ClientError as exc:
-        aws.refund_voice_quota()  # no job started, so it does not count against today's limits
-        if client:
-            aws.refund_client_quota(client)
+        refund()
         if exc.response["Error"]["Code"] == "ConflictException":
             return respond(409, {"error": "this voice note is already being processed"})
         if exc.response["Error"]["Code"] == "SubscriptionRequiredException":
@@ -218,6 +226,8 @@ def post_voice_text(sid: str, event: dict) -> dict:
     update = match_update(load_default_graph(), text)
     result = aws.apply_crew_note(sid, event_id, state, text, update, source=source)
     if "skipped" in result:
+        if client:
+            aws.refund_client_quota(client)  # nothing was recorded, so it does not count
         return respond(409, {"error": "session expired; reload the page"})
     return respond(202 if "event" in result else 200, {
         "eventId": event_id,
@@ -316,14 +326,24 @@ def handler(event, context):
     sid = _header(event, "x-session-id")
     if not ids.valid_session(sid):
         return respond(400, {"error": "x-session-id must be a lowercase UUID v4"})
+    charged = None  # caller whose daily write cap this request used
     try:
         if event.get("routeKey") in CAPPED_WRITES:
             client = aws.client_key(_source_ip(event))
             if client and not aws.take_client_quota(client, "write"):
                 return respond(429, {"error": "this network has used today's demo limit; please try again tomorrow"})
-        return route(sid, event)
+            charged = client
+        resp = route(sid, event)
     except (ValueError, json.JSONDecodeError) as exc:
-        return respond(400, {"error": str(exc)[:200]})
+        resp = respond(400, {"error": str(exc)[:200]})
     except Exception:  # noqa: BLE001 - never leak internals to the browser
         log.exception("unhandled error on %s", event.get("routeKey"))
         return respond(500, {"error": "internal error"})
+    if charged and 400 <= resp["statusCode"] < 500:
+        # A refused request (bad input, nothing to clear, hospital already closed) started no
+        # re-plan, so it must not use up the caller's daily cap.
+        try:
+            aws.refund_client_quota(charged, "write")
+        except Exception:  # noqa: BLE001 - the answer is already decided; a lost refund only costs one slot
+            log.exception("could not refund the write quota")
+    return resp

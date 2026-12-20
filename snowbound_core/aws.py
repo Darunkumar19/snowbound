@@ -249,10 +249,11 @@ def take_client_quota(client: str, kind: str = "voice") -> bool:
     return True
 
 
-def refund_client_quota(client: str) -> None:
+def refund_client_quota(client: str, kind: str = "voice") -> None:
+    """Give back a slot taken by take_client_quota(client, kind) for a request that started nothing."""
     try:
         table().update_item(
-            Key=_client_quota_key(client),
+            Key=_client_quota_key(client, kind),
             UpdateExpression="ADD jobs :minus",
             ConditionExpression="jobs > :zero",
             ExpressionAttributeValues={":minus": -1, ":zero": 0},
@@ -573,6 +574,21 @@ def decide(session_id: str, plan_id: str, decision: str) -> tuple:
     except ClientError as exc:
         code = exc.response["Error"]["Code"]
         if code in ("TaskTimedOut", "InvalidToken", "TaskDoesNotExist"):
+            if code != "TaskTimedOut":
+                # The workflow is gone (stopped by a newer plan or a reset), so no Step Functions
+                # state will ever move this plan on. Close it here instead of leaving it APPROVING
+                # or REJECTING for good. A timed-out task is left alone: its Escalate state runs.
+                try:
+                    table().update_item(
+                        Key={"PK": pk(session_id), "SK": f"PLAN#{plan_id}"},
+                        UpdateExpression="SET #s = :sup REMOVE taskToken",
+                        ConditionExpression="#s = :i",
+                        ExpressionAttributeNames={"#s": "status"},
+                        ExpressionAttributeValues={":i": interim, ":sup": "SUPERSEDED"},
+                    )
+                except ClientError as inner:
+                    if inner.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                        raise
             return 409, {"error": "approval window closed", "code": code}
         # Transient: put the plan back so the engineer can retry.
         table().update_item(
