@@ -10,7 +10,7 @@ An alpine emergency operations screen: the topographic map is the centrepiece, t
 
 - **Map first.** The map fills the screen. Map controls sit in fixed grid cells (title, legend, replay) so they never overlap each other or the valley.
 - **60-30-10 colour.** 60% cool neutral surfaces, 30% slate ink and 1 px borders, 10% status colour. Status colour is functional only.
-- **Type.** IBM Plex Sans for UI and headings, IBM Plex Mono for every number, ID and time. Every number uses `tabular-nums` so counters do not jitter during the replay. Hindi transcripts use Noto Sans Devanagari.
+- **Type.** IBM Plex Sans for UI, IBM Plex Sans Condensed for section headings and the headline number (road-sign feel, tabular figures), IBM Plex Mono for every other number, ID and time. Every number uses `tabular-nums` so counters do not jitter during the replay. Hindi uses IBM Plex Sans Devanagari, so Hindi and English come from one family.
 - **No** gradients, neon, purple, cards inside cards, or alert() pop-ups. Sections are separated by 1 px dividers and whitespace on an 8 px grid. One shadow: `0 1px 2px rgba(15,23,42,0.06)`.
 
 ### Tokens
@@ -26,7 +26,9 @@ An alpine emergency operations screen: the topographic map is the centrepiece, t
 | `--crimson` / `--crimson-tint` | `#DC2626` / `#FEF2F2` | blocked roads, cut-off villages, errors |
 | `--amber` / `--amber-tint` | `#D97706` / `#FFFBEB` | plan awaiting approval, escalation, "simulated storm" |
 | `--emerald` / `--emerald-tint` | `#059669` / `#ECFDF5` | connected, cleared, approved, best replay result |
-| `--steel` / `--steel-tint` | `#1D4ED8` / `#EFF6FF` | machines, assigned work, primary buttons, active pipeline step |
+| `--steel` / `--steel-tint` | `#1D4ED8` / `#EFF6FF` | links, focus rings, active pipeline step |
+| `--jcb` / `--jcb-tint` | `#F2B705` / `#FEF6D8` | machines and assigned work: map tags, legend, the dash over a road being cleared, ASSIGNED status. Text on it is `--jcb-ink` `#1C1917`; yellow text on white uses `--jcb-text` `#8A6100` |
+| primary buttons | `--ink` fill, `--panel` text | so no blue competes with the crimson headline |
 | `--road` | `#94A3B8` | open roads |
 
 Cut-off villages are a hollow crimson ring; connected villages are a filled emerald dot. Shape carries the meaning, so red/green colour blindness does not hide it. Body text is always `--ink` or `--ink-2`.
@@ -65,7 +67,7 @@ the sun/moon button; that choice is kept in localStorage. Road colours are CSS c
 ## 3. Components, in the order a judge sees them
 
 ### Map
-- Roads: open roads grey; **blocked roads thick solid crimson**; a road a machine is assigned to is crimson with a steel-blue dash over it ("work assigned"). The spine highway is drawn thicker.
+- Roads: open roads grey; **blocked roads thick solid crimson**; a road a machine is assigned to is crimson with a JCB-yellow dash over it ("work assigned"). The spine highway is drawn thicker.
 - Villages, colour-blind safe: **cut off = hollow crimson ring + "CUT OFF" tag**, connected = filled emerald dot. Shape and label carry the meaning, so red/green colour blindness (about 1 in 12 men) does not hide it. Size grows with population; the population is shown in mono under the name.
 - Hospitals: navy square with a cross. Depots: ink triangle. Machines: a mono ID tag (`JCB-03`) with a status style.
 - When a village flips from cut off to connected, it pulses once in green.
@@ -92,7 +94,7 @@ The top of the panel: people cut off from a hospital now (big mono number), with
 Newest first, each with a mono time and a kind tag: UNCLEAR, NO CHANGE, FAILED, ESCALATED, session expired. These are plain ink text; only "needs a call" items get a crimson tag. Crew events show the Hindi transcript (`transcriptHi`) under the line, or "Transcript not available".
 
 ### Machines
-A short list: ID, type, status. FREE = outline tag, ASSIGNED = steel-blue tag with the road, BROKEN = crimson tag.
+A short list: ID, type, status. FREE = outline tag, ASSIGNED = JCB-yellow tag with the road, BROKEN = crimson tag.
 
 ### Replay (kept minimal)
 A bar at the bottom of the map: planner toggle (Snowbound, Nearest first, Biggest village first), play/pause, a scrubber and a simulated clock. The map and the headline follow the current frame whether it is playing, paused or scrubbed: people cut off, person-hours so far (summed from the frames, ending on the server's `personHoursCutOff`), and when all access is restored. Switching planner keeps the same simulated time. It shows each planner's total person-hours, the lowest in emerald. "Back to live" returns to the live state. Split-screen comparison is cut.

@@ -16,7 +16,7 @@
   <title>Snowbound - snow-clearing dispatch</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans+Devanagari:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"
@@ -155,14 +155,17 @@
             <input id="note-text" type="text" maxlength="500" autocomplete="off" placeholder="Type the crew's note: नग्गर रोड खुल गई / Naggar road cleared">
             <button class="btn btn-quiet" type="submit" id="note-send">Send</button>
           </form>
-          <p class="small muted sim-label" id="voice-how">Speak uses your browser's own speech recognition in Hindi (Chrome or Edge; Chrome sends the audio to Google to turn it into text). Snowbound's road matcher reads the text, so no Amazon Transcribe is needed. Upload audio still goes through Transcribe, which needs a paid AWS plan.</p>
-          <p class="small muted sim-label">Or send a sample note: the Hindi text of our synthetic sample clips.</p>
+          <details class="how small muted">
+            <summary>How voice notes are read</summary>
+            <p class="sim-label" id="voice-how">Speak uses your browser's own speech recognition in Hindi (Chrome or Edge; Chrome sends the audio to Google to turn it into text). Snowbound's road matcher reads the text, so no Amazon Transcribe is needed. Upload audio still goes through Transcribe, which needs a paid AWS plan.</p>
+          </details>
+          <p class="small muted sim-label">Or send a sample note (Hindi text of our synthetic clips):</p>
           <div class="row samples">
             <button class="btn btn-sample sample" data-sample="cleared">Road cleared</button>
             <button class="btn btn-sample sample" data-sample="broken">JCB broken</button>
             <button class="btn btn-sample sample" data-sample="unclear">Unclear note</button>
           </div>
-          <p class="pl-status small" id="pl-status" role="status">No voice note yet.</p>
+          <p class="pl-status small" id="pl-status" role="status">No crew note yet. Speak, type one, or send a sample.</p>
 
           <div class="voice-result" id="voice-result" hidden>
             <p class="transcript" lang="hi" id="vr-transcript"></p>
@@ -176,7 +179,7 @@
 
         <section class="block" id="notes-block">
           <div class="block-head"><h2>Field log</h2></div>
-          <ul id="notes" class="feed"><li class="muted">Nothing yet.</li></ul>
+          <ul id="notes" class="feed"><li class="muted">Crew notes and plan decisions show up here.</li></ul>
         </section>
 
         <section class="block" id="machines-block">
