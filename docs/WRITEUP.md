@@ -72,7 +72,14 @@ runs no AI model; on the Speak path, speech-to-text is done by the browser's spe
   speaker; typing the note is the fallback.
 - The three sample voice notes are synthetic: Amazon Polly's Hindi voice reading scripted
   lines. They are not field recordings. The Hindi wording has not been checked by a native speaker.
-- No engineer or department uses or endorses this. Authentication (Cognito) is a next step.
+- Alerts are email only (SNS, if `EscalationEmail` is set at deploy). There is no SMS.
+- No engineer or department uses or endorses this.
+
+## Roadmap (not built)
+
+Weather-based pre-positioning of machines, an SOS path from crew, a confidence score on voice
+readings, a Bedrock fallback when the rule matcher cannot read a note (the stack has an optional
+`Extractor=bedrock` switch, untested on this account), and authentication (Cognito).
 
 ## AI tools used
 

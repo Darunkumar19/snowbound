@@ -68,7 +68,7 @@ Priority follows `docs/DESIGN.md` section 6: if time runs short, cut from the bo
 
 ### Design direction
 
-A survey-office field map: map fills the screen, paper and slate tones, muted OpenFreeMap tiles. Safety orange only for blocked roads and things needing action. Serif headings, monospace for every number. No Inter, gradients or card grids. Cut-off villages use a hollow ring and a “CUT OFF” tag, so colour blindness does not hide the meaning. Full brief: `docs/DESIGN.md` (open PR 5 and PR 7).
+A survey-office field map: map fills the screen, paper and slate tones, muted OpenFreeMap tiles. Safety orange only for blocked roads and things needing action. Serif headings, monospace for every number. No Inter, gradients or card grids. Cut-off villages use a hollow ring and a “CUT OFF” tag, so colour blindness does not hide the meaning. Full brief: `docs/DESIGN.md` (merged).
 
 ## Success metrics
 
@@ -127,7 +127,7 @@ The criteria names are from the official rules page; how judges weight them is n
 
 | Risk | Mitigation |
 | --- | --- |
-| AWS account still “being verified”, so Bedrock and Transcribe are blocked (current blocker, 18 Dec) | Keep building against fixtures; deploy from PR 6 branch the moment it clears; backup screen recording |
+| Bedrock and Transcribe are blocked on the AWS Free plan (Transcribe needs the Paid plan; Bedrock Nova Lite returned “Operation not allowed”) | Spoken (browser), typed and sample notes go through `/voice-text` and a rule matcher; recorded audio needs a paid plan; backup screen recording |
 | Hindi transcription misses road names | Aliases in the Bedrock prompt; custom vocabulary if `hi-IN` supports it; UNCLEAR note path |
 | Four-service event chain breaks | Test each hop alone; Gate 2; backup recording |
 | Heuristic does not win | Report honestly; the measurement is the story |
@@ -135,8 +135,7 @@ The criteria names are from the official rules page; how judges weight them is n
 
 ## Open items
 
-- [ ] AWS account activation, then Bedrock model access and Transcribe `hi-IN` test in `ap-south-1`.
-- [ ] Merge PRs 4 to 7 once teammates agree (PR 7 bundles 4 and 5).
+- [ ] Upgrade the AWS plan, then test Transcribe `hi-IN` and Bedrock in `ap-south-1` (not done; recorded audio is untested end to end).
 - [ ] Native-speaker check of Hindi sample clips and Devanagari aliases.
 - [ ] Confirm census mapping (taken from census2011.co.in, not the official Primary Census Abstract) and the hospital read as “CHC Jari”.
 - [ ] Decide whether `public_event` gets `transcriptHi` (needs owners A, B and C to agree; contracts are frozen).

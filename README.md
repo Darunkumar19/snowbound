@@ -154,6 +154,8 @@ Never record the live AWS part of the video in fixture mode.
 - **Voice notes without Transcribe:** **Speak** uses the browser's own speech recognition (Web Speech API, `hi-IN`; Chrome and Edge, and Chrome sends the audio to Google to turn it into text). The text goes to `POST /voice-text`, where the same rule matcher reads it and the same EVENT# or NOTE# is written, so the DynamoDB stream re-plans exactly as after a transcribed note. The crew's note can also be **typed** (Hindi, Hinglish or English, for example "naggar road khul gayi"), and the three **sample** buttons send the Hindi text of the sample clips. None of these need a paid AWS plan. Browsers without speech recognition (Firefox) fall back to recording audio for Transcribe.
 - **Recorded or uploaded audio:** still goes through Amazon Transcribe, which is blocked on the AWS Free plan; the dashboard says so instead of showing an error.
 - **Hospital closures:** click a hospital on the map and choose "Mark hospital closed". Villages that reach only closed hospitals count as cut off, and the stream re-plans. The last open hospital cannot be closed. Reset reopens them all.
+- **Machine positions** are plan positions, not live GPS.
+- **Roadmap (not built):** weather pre-positioning, SOS from crew, voice confidence, Bedrock fallback.
 - **Alerts:** there is no SMS. When a plan is not approved in time it is escalated by **email only**, through an Amazon SNS topic, and only if `EscalationEmail` was set at deploy time.
 - **Crew reports:** the dashboard's "Crew reports cleared" button writes the same event a voice note would and starts a re-plan.
 

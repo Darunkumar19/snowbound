@@ -97,7 +97,7 @@ Closure rules are committed in `benchmark/closure_rules.md` before results: ever
 
 ## Graph data
 
-On open PR 4: 36 nodes, 38 real OpenStreetMap road segments, 3 hospitals, 5 machines, built by `scripts/build_kullu_graph.py` from OSM data via Overture Maps on AWS Open Data. Unverified: census mapping, the hospital read as “CHC Jari”, Devanagari aliases.
+Merged in PR 4: 36 nodes, 38 real OpenStreetMap road segments, 3 hospitals, 5 machines, built by `scripts/build_kullu_graph.py` from OSM data via Overture Maps on AWS Open Data. Unverified: census mapping, the hospital read as “CHC Jari”, Devanagari aliases.
 
 ## Frozen contracts (`contracts/`)
 
