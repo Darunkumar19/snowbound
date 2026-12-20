@@ -24,7 +24,9 @@ flowchart LR
   SF -->|APPROVE / REJECT / timeout| PO[Lambda: PlanOutcome]
   PO --> DDB
   PO -->|timeout: escalation| SNS[Amazon SNS<br/>email alert]
-  API -->|POST /crew-report: EVENT#| DDB
+  API -->|POST /crew-report, /hospital: EVENT#| DDB
+  BRW[Browser speech recognition<br/>or typed note] -->|POST /voice-text| API
+  API -->|rule matcher, then EVENT# or NOTE#| DDB
   Core[[snowbound_core layer<br/>graph, simulator, 3 engines]] -.same code.- API
   Core -.-> EX
   Core -.-> RP

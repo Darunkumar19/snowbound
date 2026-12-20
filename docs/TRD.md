@@ -155,7 +155,7 @@ Each one fixes a known failure (PLAN.md section 9).
 | Bounded AI | Bedrock returns only `{road_id, machine_id, status}` with status in CLEARED, BLOCKED, MACHINE\_BROKEN; 12 s client timeout in a 25 s Lambda; IDs validated against the graph before any write |
 | Visible bad extractions | Invalid, already-open or already-broken results become NOTE#, never EVENT# |
 | Adaptive polling | Poll `/state` every 3 s while a voice job or re-plan is pending, 10 s while a plan awaits a decision, else stop; pause when tab hidden |
-| Bedrock IAM | On PR 6: `bedrock:InvokeModel` only on the `apac.amazon.nova-lite-v1:0` profile and the model in its destination Regions, with an inference-profile condition |
+| Bedrock IAM | Deployed (PR 6): `bedrock:InvokeModel` only on the `apac.amazon.nova-lite-v1:0` profile and the model in its destination Regions, with an inference-profile condition |
 | S3 hygiene | 48 h expiry scoped to `uploads/` and `transcripts/`; `samples/` untouched; 5 MB upload cap |
 | Audio formats | Map browser MIME (Chrome WebM/Opus, Safari MP4) to extension and Transcribe `MediaFormat` |
 
@@ -188,22 +188,22 @@ Run `pytest` from the repo root before every push; install moto so AWS tests run
 ## Deploy
 
 1. AWS account activated; Bedrock model access for Nova Lite and Transcribe `hi-IN` confirmed in `ap-south-1`.
-2. Install SAM CLI; `sam build` and `sam deploy` from the PR 6 branch (or `main` once merged). Outputs: `ApiUrl`, `BucketName`, `StateMachineArn`, `ReplanFailureQueueUrl`.
+2. Install SAM CLI; `sam build` and `sam deploy` from `main`. Outputs: `ApiUrl`, `BucketName`, `StateMachineArn`, `ReplanFailureQueueUrl`.
 3. `scripts/upload_samples.sh` puts the three clips in `samples/`.
 4. `scripts/create_vocabulary.sh` creates `snowbound-hi` if `hi-IN` custom vocabularies are supported; `/voice-update` passes it only when READY.
 5. `scripts/sync_frontend.sh` writes `config.js` with the API URL and copies the graph into frontend/; then zip `frontend/` and upload it to Amplify Hosting by hand (or connect the repo).
 6. Run Gate 2 on the live Amplify URL. Keep the stack up through judging.
 
-## Status on 18 Dec 2026
+## Status on 20 Dec 2026
 
 | Item | Where | State |
 | --- | --- | --- |
 | Plan, contracts, skeleton, CLAUDE.md, AI\_TOOLS.md, license | `main` (PRs 1, 2) | Merged |
-| Real Kullu graph and published benchmark | PR 4 | Open, waiting on teammate review |
-| Design brief, survey-office restyle, fixture mode | PR 5 | Open |
-| PRs 4 and 5 merged, OSM shapes on map, ARCHITECTURE.md, WRITEUP.md draft | PR 7 | Open; not yet viewed in a browser with tiles |
-| Narrow Bedrock IAM, Step Functions retries, 5 MB limit | PR 6 | Open, not deployed |
-| AWS account | DK’s account | Blocked: “account is being verified” since about 10:35 AM |
+| Real Kullu graph and published benchmark | PR 4 | Merged |
+| Design brief, survey-office restyle, fixture mode | PR 5 | Merged |
+| PRs 4 and 5 merged, OSM shapes on map, ARCHITECTURE.md, WRITEUP.md draft | PR 7 | Merged and deployed |
+| Narrow Bedrock IAM, Step Functions retries, 5 MB limit | PR 6 | Merged and deployed |
+| AWS account | DK’s account | Deployed in ap-south-1 (Free plan: Transcribe is blocked, see docs/DEPLOY.md) |
 
 ## Verify before claiming
 

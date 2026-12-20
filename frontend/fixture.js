@@ -137,6 +137,22 @@
           s.jobs[id] = { sample, doneAt: Date.now() + VOICE_MS };
           return reply(202, { eventId: id, status: "TRANSCRIBING" });
         }
+        case "POST /voice-text": {
+          // Samples follow the same scripted path as the sample clips, only faster (no Transcribe).
+          // Fixture mode has no matcher, so typed or spoken text is logged as unclear.
+          advance();
+          const id = `${Date.now()}-fixtur`;
+          if (body.source !== "sample") {
+            s.notes.unshift({ ts: iso(Date.now()), kind: "UNCLEAR", message: "Fixture mode cannot read typed or spoken notes. Use the sample buttons, or the live API.", transcriptHi: body.text });
+            return reply(200, { eventId: id, result: "UNCLEAR" });
+          }
+          if (body.sample !== "unclear" && !(s.plan && s.plan.status === "APPROVED"))
+            return reply(409, { error: "Fixture mode: approve the first plan before simulating this note" });
+          s.jobs[id] = { sample: body.sample, doneAt: Date.now() + 1500 };
+          return reply(202, { eventId: id, result: "EVENT" });
+        }
+        case "POST /hospital":
+          return reply(409, { error: "Fixture mode: closing a hospital needs the live API" });
         default: return reply(404, { error: "not found" });
       }
     },

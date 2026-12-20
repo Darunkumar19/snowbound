@@ -49,11 +49,14 @@ def public_event(event: dict) -> dict:
         "eventId": event["SK"].split("#", 1)[1],
         "roadId": update.get("road_id"),
         "machineId": update.get("machine_id"),
+        "nodeId": update.get("node_id"),
         "status": update.get("status"),
         "transcriptHi": update.get("transcript"),
         "ts": iso(event.get("createdAt")),
         # Extra field (contracts/state.example.json is unchanged): "dashboard" when the
-        # dispatcher pressed "Crew reports cleared", "voice" for a transcribed voice note.
+        # dispatcher pressed "Crew reports cleared" or closed a hospital, "voice" for a note
+        # Transcribe read, "browser" for one the browser's speech recognition read, "typed"
+        # for a note typed in, "sample" for a sample transcript.
         "source": update.get("source", "voice"),
     }
 
@@ -75,7 +78,9 @@ def state_view(
         "stormSeed": state.get("stormSeed"),
         "blockedEdges": blocked,
         "machines": state.get("machines", []),
-        "cutOffVillages": cut_off_villages(graph, set(blocked)),
+        "cutOffVillages": cut_off_villages(graph, set(blocked), state.get("closedHospitals", [])),
+        # Extra field (contracts/state.example.json is unchanged): hospitals the dispatcher closed.
+        "closedHospitals": state.get("closedHospitals", []),
         "pendingVoiceJobs": pending_voice_jobs(state, now_ms),
         "replanPending": replan_pending(state, now_ms),
         "replanStale": replan_stale(state, now_ms),

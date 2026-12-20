@@ -212,4 +212,5 @@ def load_graph(source: "str | Path | Mapping[str, Any]") -> Graph:
 
 @lru_cache(maxsize=None)
 def load_default_graph() -> Graph:
-    return load_graph(DEFAULT_GRAPH_PATH)
+    """The Kullu graph, or another valley's version-2 graph file named by SNOWBOUND_GRAPH."""
+    return load_graph(os.environ.get("SNOWBOUND_GRAPH") or DEFAULT_GRAPH_PATH)

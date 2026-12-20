@@ -1,7 +1,7 @@
 """Reachability (plan section 4).
 
-H = hospital-connected set: nodes with an open path to any hospital. Used ONLY for
-    "cut off" and the metrics.
+H = hospital-connected set: nodes with an open path to any open hospital. Used ONLY for
+    "cut off" and the metrics. A hospital the dispatcher marks closed is not a source.
 R = machine-reachable set: spine, depots, machine positions and everything reachable
     from them over open edges. Used ONLY for frontier edges and travel times.
 """
@@ -33,8 +33,9 @@ def reachable(graph: Graph, sources: Iterable[str], blocked: "set | frozenset") 
     return seen
 
 
-def hospital_connected(graph: Graph, blocked: "set | frozenset") -> set:
-    return reachable(graph, (n.id for n in graph.nodes.values() if n.is_hospital), blocked)
+def hospital_connected(graph: Graph, blocked: "set | frozenset", closed_hospitals: Iterable[str] = ()) -> set:
+    closed = set(closed_hospitals)
+    return reachable(graph, (n.id for n in graph.nodes.values() if n.is_hospital and n.id not in closed), blocked)
 
 
 def machine_reachable(graph: Graph, blocked: "set | frozenset", machine_nodes: Iterable[str] = ()) -> set:
@@ -43,13 +44,13 @@ def machine_reachable(graph: Graph, blocked: "set | frozenset", machine_nodes: I
     return reachable(graph, sources, blocked)
 
 
-def cut_off_villages(graph: Graph, blocked: "set | frozenset") -> list:
-    h = hospital_connected(graph, blocked)
+def cut_off_villages(graph: Graph, blocked: "set | frozenset", closed_hospitals: Iterable[str] = ()) -> list:
+    h = hospital_connected(graph, blocked, closed_hospitals)
     return [v for v in graph.village_ids if v not in h]
 
 
-def cut_off_population(graph: Graph, blocked: "set | frozenset") -> int:
-    return sum(graph.nodes[v].population for v in cut_off_villages(graph, blocked))
+def cut_off_population(graph: Graph, blocked: "set | frozenset", closed_hospitals: Iterable[str] = ()) -> int:
+    return sum(graph.nodes[v].population for v in cut_off_villages(graph, blocked, closed_hospitals))
 
 
 def travel_hours(graph: Graph, blocked: "set | frozenset", start: str, speed_kmh: float) -> dict:

@@ -416,9 +416,134 @@ def _api():
     ("POST /voice-update", {"eventId": 5, "key": ["x"]}),
     ("POST /crew-report", {"roadId": ["E_BRIDGE_NAGGAR"]}),
     ("POST /crew-report", {"roadId": {"a": 1}}),
+    ("POST /voice-text", {"source": "typed", "text": 5}),
+    ("POST /voice-text", {"source": "typed", "text": "   "}),
+    ("POST /voice-text", {"source": "typed"}),
+    ("POST /voice-text", {"source": "typed", "text": "x" * 501}),
+    ("POST /voice-text", {"source": "radio", "text": "naggar road cleared"}),
+    ("POST /voice-text", {"source": ["typed"], "text": "naggar road cleared"}),
+    ("POST /voice-text", {"source": "sample", "sample": ["cleared"]}),
+    ("POST /voice-text", {"source": "sample", "sample": "loud"}),
+    ("POST /hospital", {"nodeId": 5, "closed": True}),
+    ("POST /hospital", {"nodeId": "N_NAGGAR", "closed": True}),
+    ("POST /hospital", {"nodeId": "N_JARI", "closed": "yes"}),
+    ("POST /hospital", {"nodeId": "N_JARI"}),
 ])
 def test_wrong_typed_fields_are_400(env, route, body):
     api = _api()
     resp = api.handler({"routeKey": route, "headers": {"x-session-id": SID}, "body": json.dumps(body)}, None)
     assert resp["statusCode"] == 400, resp
     assert "error" in json.loads(resp["body"])
+
+
+# ------------------------------------------------------------------ voice as text (no Transcribe) and hospital closures
+
+
+def _post(api, route, body):
+    resp = api.handler({"routeKey": route, "headers": {"x-session-id": SID}, "body": json.dumps(body)}, None)
+    return resp["statusCode"], json.loads(resp["body"])
+
+
+def test_sample_note_as_text_unblocks_the_road_without_transcribe(env):
+    api = _api()
+    assert "E_BRIDGE_NAGGAR" in aws.get_state(SID)["blockedEdges"]
+    with mock.patch.object(aws, "start_transcription", side_effect=AssertionError("must not call Transcribe")):
+        status, body = _post(api, "POST /voice-text", {"source": "sample", "sample": "cleared"})
+    assert status == 202 and body["result"] == "EVENT"
+    assert body["update"] == {"status": "CLEARED", "road_id": "E_BRIDGE_NAGGAR", "machine_id": None}
+    state = aws.get_state(SID)
+    assert "E_BRIDGE_NAGGAR" not in state["blockedEdges"] and state.get("replanPendingSince")
+    event = aws.latest_items(SID, "EVENT#")[0]  # the stream re-plans on this, as after a voice note
+    assert event["update"]["source"] == "sample" and event["update"]["transcript"] == api.SAMPLE_TEXT["cleared"]
+
+
+def test_spoken_or_typed_text_is_read_by_the_same_matcher(env):
+    api = _api()
+    status, body = _post(api, "POST /voice-text", {"source": "browser", "text": "naggar road open ho gayi"})
+    assert status == 202 and body["update"]["road_id"] == "E_BRIDGE_NAGGAR"
+    # Same road again: understood, but nothing changes, so a NOTE# and no re-plan.
+    status, body = _post(api, "POST /voice-text", {"source": "typed", "text": "Naggar link road cleared"})
+    assert status == 200 and body["result"] == "NO_CHANGE"
+    status, body = _post(api, "POST /voice-text", {"source": "sample", "sample": "broken"})
+    assert status == 202 and body["update"]["machine_id"] == "JCB-03"
+    assert next(m for m in aws.get_state(SID)["machines"] if m["id"] == "JCB-03")["status"] == "BROKEN"
+    status, body = _post(api, "POST /voice-text", {"source": "sample", "sample": "unclear"})
+    assert status == 200 and body["result"] == "UNCLEAR" and body["update"] is None
+    note = aws.latest_items(SID, "NOTE#")[0]
+    assert note["kind"] == "UNCLEAR" and note["transcriptHi"] == api.SAMPLE_TEXT["unclear"]
+
+
+def test_closing_a_hospital_cuts_off_its_villages_and_triggers_a_replan(env):
+    from snowbound_core.graph import load_default_graph
+    from snowbound_core.views import state_view
+
+    api = _api()
+    graph = load_default_graph()
+
+    def view():
+        return state_view(graph, SID, aws.get_state(SID), aws.now_ms(), None, [], [], None)
+
+    before = set(view()["cutOffVillages"])
+    status, body = _post(api, "POST /hospital", {"nodeId": "N_JARI", "closed": True})
+    assert status == 202 and body["closed"] is True
+    after = view()
+    assert after["closedHospitals"] == ["N_JARI"] and before <= set(after["cutOffVillages"])
+    event = aws.latest_items(SID, "EVENT#")[0]
+    assert event["update"] == {"status": "HOSPITAL_CLOSED", "node_id": "N_JARI", "source": "dashboard"}
+    assert aws.get_state(SID).get("replanPendingSince")
+    event_id = event["SK"].split("#", 1)[1]
+    assert aws.plan_and_start(SID, ids.plan_id_for_event(event_id), "EVENT", event_id) is not None  # the re-plan
+    assert _post(api, "POST /hospital", {"nodeId": "N_JARI", "closed": True})[0] == 409  # already closed
+    assert _post(api, "POST /hospital", {"nodeId": "N_KULLU", "closed": True})[0] == 202
+    status, body = _post(api, "POST /hospital", {"nodeId": "N_MANALI", "closed": True})
+    assert status == 409 and "last open hospital" in body["error"]
+    assert _post(api, "POST /hospital", {"nodeId": "N_JARI", "closed": False})[0] == 202
+    assert view()["closedHospitals"] == ["N_KULLU"]
+    aws.reset_session(SID)
+    assert view()["closedHospitals"] == []
+
+
+def test_whole_api_runs_on_a_big_synthetic_graph_with_many_hospitals(env, monkeypatch, tmp_path):
+    # SYNTHETIC graph (scripts/scale_test.py): about 1,100 roads, 26 hospitals, 20 machines.
+    from snowbound_core.graph import load_default_graph
+
+    spec = importlib.util.spec_from_file_location("scale_test", ROOT / "scripts" / "scale_test.py")
+    scale_test = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scale_test)
+    path = tmp_path / "big_graph.json"
+    path.write_text(json.dumps(scale_test.generate_graph(11, villages=600, junctions=200, extra_hospitals=25,
+                                                         machines=20)), encoding="utf-8")
+    monkeypatch.setenv("SNOWBOUND_GRAPH", str(path))
+    load_default_graph.cache_clear()
+    try:
+        graph = load_default_graph()
+        assert len(graph.edges) > 1000
+        sid = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        api = _api()
+
+        def post(route, body):
+            resp = api.handler({"routeKey": route, "headers": {"x-session-id": sid}, "body": json.dumps(body)}, None)
+            return resp["statusCode"], json.loads(resp["body"])
+
+        resp = api.handler({"routeKey": "GET /state", "headers": {"x-session-id": sid}}, None)
+        assert resp["statusCode"] == 200 and json.loads(resp["body"])["cutOffVillages"]
+        status, plan = post("POST /plans", {})
+        assert status == 201 and len(plan["assignments"]) == 20
+        plan_id = plan["planId"]
+        aws.table().update_item(
+            Key={"PK": aws.pk(sid), "SK": f"PLAN#{plan_id}"},
+            UpdateExpression="SET #s = :a", ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":a": "APPROVING"},
+        )
+        assert aws.plan_outcome(sid, plan_id, "APPLY") == "APPROVED"
+        road = plan["assignments"][0]["edgeId"]
+        status, body = post("POST /crew-report", {"roadId": road})
+        assert status == 202
+        assert aws.plan_and_start(sid, ids.plan_id_for_event(body["eventId"]), "EVENT", body["eventId"]) is not None
+        other = next(e for e in aws.get_state(sid)["blockedEdges"])
+        status, body = post("POST /voice-text", {"source": "typed", "text": f"{graph.edges[other].name} khul gayi"})
+        assert status == 202 and body["update"]["road_id"] == other
+        status, _ = post("POST /hospital", {"nodeId": "H003", "closed": True})
+        assert status == 202
+    finally:
+        load_default_graph.cache_clear()

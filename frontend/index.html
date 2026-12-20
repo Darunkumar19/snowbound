@@ -29,9 +29,9 @@
       </div>
     </div>
 
-    <ol class="pipeline" id="pipeline" aria-label="AWS pipeline for the latest crew voice note">
+    <ol class="pipeline" id="pipeline" aria-label="Pipeline for the latest crew voice note">
       <li data-step="s3"><span class="pl-dot" aria-hidden="true">1</span><b>S3</b><span>upload</span></li>
-      <li data-step="transcribe"><span class="pl-dot" aria-hidden="true">2</span><b>Transcribe</b><span>hi-IN</span></li>
+      <li data-step="transcribe"><span class="pl-dot" aria-hidden="true">2</span><b id="pl-reader">Transcribe</b><span id="pl-reader-sub">hi-IN</span></li>
       <li data-step="extract"><span class="pl-dot" aria-hidden="true">3</span><b>Extract</b><span>road + status</span></li>
       <li data-step="sfn"><span class="pl-dot" aria-hidden="true">4</span><b>Step Functions</b><span>approval</span></li>
       <li data-step="plan"><span class="pl-dot" aria-hidden="true">5</span><b>Plan</b><span>dispatched</span></li>
@@ -142,11 +142,17 @@
             <h2>Crew voice note <span class="hi" lang="hi">हिंदी</span></h2>
           </div>
           <div class="row">
-            <button id="record" class="btn btn-quiet"><span class="rec-dot" aria-hidden="true"></span><span id="record-label">Record</span></button>
+            <button id="record" class="btn btn-quiet"><span class="rec-dot" aria-hidden="true"></span><span id="record-label">Speak</span></button>
             <label class="btn btn-quiet" for="upload">Upload audio</label>
             <input type="file" id="upload" accept="audio/*" class="sr-only">
           </div>
-          <p class="small muted sim-label">Or send a sample note (synthetic Hindi voice, Amazon Polly). Needs a paid AWS plan for Transcribe; otherwise it says "unavailable".</p>
+          <form class="note-form" id="note-form">
+            <label class="sr-only" for="note-text">Type the crew's note</label>
+            <input id="note-text" type="text" maxlength="500" autocomplete="off" placeholder="Type the crew's note: नग्गर रोड खुल गई / Naggar road cleared">
+            <button class="btn btn-quiet" type="submit" id="note-send">Send</button>
+          </form>
+          <p class="small muted sim-label" id="voice-how">Speak uses your browser's own speech recognition in Hindi (Chrome or Edge; Chrome sends the audio to Google to turn it into text). Snowbound's road matcher reads the text, so no Amazon Transcribe is needed. Upload audio still goes through Transcribe, which needs a paid AWS plan.</p>
+          <p class="small muted sim-label">Or send a sample note: the Hindi text of our synthetic sample clips.</p>
           <div class="row samples">
             <button class="btn btn-sample sample" data-sample="cleared">Road cleared</button>
             <button class="btn btn-sample sample" data-sample="broken">JCB broken</button>

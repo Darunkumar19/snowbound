@@ -20,7 +20,7 @@ A dispatch assistant for a snow-clearing engineer. It decides which blocked road
 6. Say "measured in simulation", never "proven" or "guaranteed".
 7. No claim that any engineer or department uses or endorses this.
 8. ETAs in the live demo are estimates from the plan, not tracked progress (section 4, time model).
-9. List all AI tools used in the README. Credit OSM (ODbL), Census 2011, Open-Meteo.
+9. List all AI tools used in the README. Credit OSM (ODbL) and Census 2011. (Open-Meteo is not used, so it is not credited.)
 
 ## 2. Checked facts (cite only these)
 
@@ -41,7 +41,7 @@ An Executive Engineer in a Kullu valley division, 6 AM after a heavy snowfall. T
 5. Dashboard on Amplify: map (red to green), benchmark card, "Plan now" / "Re-plan now" button, plan card with per-machine ETA schedule, approve/reject, voice upload, Simulate button (3 sample clips), reset button, adaptive polling of `GET /state` (section 9, item 18).
 
 ### Cut (do not build)
-Amazon Location Service; live weather polling (bake Jan 2026 Open-Meteo values into the storm data); state-wide GIS; OR-Tools (only if Day 2 finishes early); Cognito (document as next step); WebSockets; two synchronized animated maps (single map with baseline toggle is the default; split-screen only if time allows).
+Amazon Location Service; live weather polling (not built; storms are simulated, no weather data is used); state-wide GIS; OR-Tools (only if Day 2 finishes early); Cognito (document as next step); WebSockets; two synchronized animated maps (single map with baseline toggle is the default; split-screen only if time allows).
 
 ## 4. Definitions
 
