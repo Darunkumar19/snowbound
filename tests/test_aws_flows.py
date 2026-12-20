@@ -547,3 +547,45 @@ def test_whole_api_runs_on_a_big_synthetic_graph_with_many_hospitals(env, monkey
         assert status == 202
     finally:
         load_default_graph.cache_clear()
+
+
+@pytest.mark.parametrize("route", ["POST /voice-text", "POST /hospital", "POST /crew-report", "POST /upload-url"])
+def test_deeply_nested_body_is_a_400_not_a_crash(env, route):
+    api = _api()
+    raw = "[" * 100_000 + "]" * 100_000
+    resp = api.handler({"routeKey": route, "headers": {"x-session-id": SID}, "body": raw}, None)
+    assert resp["statusCode"] == 400
+
+
+def test_one_caller_cannot_start_unlimited_replans(env, monkeypatch):
+    """/plans, /hospital and /crew-report each start a re-plan and a Step Functions run; one
+    caller shares one daily cap across them, and other callers are not affected."""
+    monkeypatch.setenv("WRITES_PER_IP_PER_DAY", "3")
+    api = _api()
+
+    def post(route, body, ip):
+        event = {"routeKey": route, "headers": {"x-session-id": SID}, "body": json.dumps(body),
+                 "requestContext": {"http": {"sourceIp": ip}}}
+        return api.handler(event, None)["statusCode"]
+
+    codes = [post("POST /hospital", {"nodeId": "N_JARI", "closed": i % 2 == 0}, "203.0.113.7") for i in range(2)]
+    codes.append(post("POST /plans", {}, "203.0.113.7"))
+    assert 429 not in codes
+    assert post("POST /crew-report", {"roadId": "E_BRIDGE_NAGGAR"}, "203.0.113.7") == 429
+    assert post("POST /plans", {}, "203.0.113.7") == 429
+    assert post("POST /plans", {}, "198.51.100.9") == 201  # a different caller still gets through
+
+
+def test_content_security_policy_allows_the_inline_theme_script():
+    """The CSP lists the inline script by hash; editing the script without the hash would block it."""
+    import base64
+    import hashlib
+    import re
+
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html).group(1)
+    body = re.search(r"<script>(.*?)</script>", html, re.S).group(1)
+    for text in (body, body.replace("\r\n", "\n"), body.replace("\r\n", "\n").replace("\n", "\r\n")):
+        digest = base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode()
+        assert f"'sha256-{digest}'" in csp
+    assert "'unsafe-eval'" not in csp and "object-src 'none'" in csp

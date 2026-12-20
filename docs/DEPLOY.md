@@ -27,11 +27,11 @@ sam deploy --stack-name snowbound --region ap-south-1 \
   --parameter-overrides \
     AllowedOrigin=https://main.d24abmps0njdwd.amplifyapp.com \
     EscalationEmail=you@example.com \
-    VoiceJobsPerDay=200 VoiceJobsPerIpPerDay=50 \
+    VoiceJobsPerDay=200 VoiceJobsPerIpPerDay=50 WritesPerIpPerDay=300 \
     Extractor=rules
 ```
 
-**Pass every parameter you care about on every `sam deploy`.** `sam deploy` resets any parameter you leave out to its template default. Leaving out `EscalationEmail` removes the SNS email subscription, leaving out `AllowedOrigin` reopens CORS to `*`, and leaving out `VoiceJobsPerIpPerDay` or `VoiceJobsPerDay` puts the caps back to their defaults. The very first deploy can omit `--parameter-overrides` (all defaults); the first deploy on 19 Dec took about 3 minutes. To see what the live stack currently uses before a redeploy: `aws cloudformation describe-stacks --stack-name snowbound --region ap-south-1 --query "Stacks[0].Parameters"` (a `NoEcho` value such as `IpHashSalt` shows as `****`, so keep your own copy).
+**Pass every parameter you care about on every `sam deploy`.** `sam deploy` resets any parameter you leave out to its template default. Leaving out `EscalationEmail` removes the SNS email subscription, leaving out `AllowedOrigin` reopens CORS to `*`, and leaving out `VoiceJobsPerIpPerDay`, `VoiceJobsPerDay` or `WritesPerIpPerDay` puts the caps back to their defaults. The very first deploy can omit `--parameter-overrides` (all defaults); the first deploy on 19 Dec took about 3 minutes. To see what the live stack currently uses before a redeploy: `aws cloudformation describe-stacks --stack-name snowbound --region ap-south-1 --query "Stacks[0].Parameters"` (a `NoEcho` value such as `IpHashSalt` shows as `****`, so keep your own copy).
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -41,6 +41,7 @@ sam deploy --stack-name snowbound --region ap-south-1 \
 | `BedrockModelId` | `apac.amazon.nova-lite-v1:0` | Only used when `Extractor=bedrock`. The IAM policy allows this profile and nothing else. |
 | `VoiceJobsPerDay` | `200` | Stack-wide cap on Transcribe jobs per UTC day. |
 | `VoiceJobsPerIpPerDay` | `50` | Per-caller-IP cap per UTC day (the IP is stored only as a salted daily hash). A judging room often shares one IP, so keep it above the number of people testing. |
+| `WritesPerIpPerDay` | `300` | Per-caller-IP cap per UTC day on `POST /plans`, `/hospital` and `/crew-report` together. Each starts a re-plan and a Step Functions execution, so this bounds what one script can cost. Exists from the security-hardening change on; leave it out before that. |
 | `IpHashSalt` | empty | Optional secret salt (`NoEcho`) for that hash. Empty uses the random ID inside the stack's ARN. Not echoed back by AWS, so keep your own copy and pass it each time. |
 | `VocabularyName` | empty | Optional Transcribe custom vocabulary. |
 
@@ -116,3 +117,23 @@ The three sample clips are synthetic Hindi voices made with Amazon Polly (`scrip
 Redeploy: pull `main`, run the build and deploy commands above again, **with every parameter in `--parameter-overrides`** (at least `AllowedOrigin` and `EscalationEmail`). The Amplify site is a manual zip upload, so merging to `main` does not update it; redo the Amplify deployment steps for frontend changes. SAM updates the stack in place.
 
 Tear down (empty the bucket first, then delete the stack and the Amplify app): `aws s3 rm s3://<BucketName> --recursive`, `aws cloudformation delete-stack --stack-name snowbound --region ap-south-1`, `aws amplify delete-app --app-id <appId> --region ap-south-1`.
+
+## Security notes (checked 20 Dec 2026)
+
+Pen-tested against the real API code on mocked AWS (moto), 78 probes, all passing; the probes and their
+results are summarised in the security-hardening pull request. What holds, and what the stack relies on:
+
+- **No accounts.** Each browser gets a random session id (UUID v4, checked on every request); all state is
+  stored under it, so one visitor cannot read, approve, close hospitals in or reset another visitor's session
+  without that id. Closing a hospital changes only the caller's own session, never the shared demo.
+- **Cost limits.** Per-route throttles in the template, plus daily per-caller caps (salted IP hash): voice notes
+  (`VoiceJobsPerIpPerDay`), Transcribe stack-wide (`VoiceJobsPerDay`) and re-plan starts (`WritesPerIpPerDay`).
+  `/voice-text` and `/hospital` are not in `RouteSettings` yet because a route must exist before it can be
+  throttled there; add them after the first deploy that creates them.
+- **Browser.** The page sets no HTML from data (`textContent` only) and carries a Content-Security-Policy
+  `<meta>`: scripts from the site and unpkg (with SRI) only, the one inline script by hash, no `eval`, API
+  calls only to `*.amazonaws.com`. A `<meta>` cannot set `frame-ancestors`; to stop the page being framed,
+  add `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` as Amplify custom
+  headers (App settings, Custom headers).
+- **Not covered:** a load test on the live stack, AWS account settings (IAM users, MFA, billing alarms beyond
+  the zero-spend budget), and anything under `?fixture=1`, which runs only in the browser on canned data.

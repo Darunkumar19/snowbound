@@ -43,6 +43,13 @@ Parameters:
     Type: Number
     Default: 50
     Description: Cap on Transcribe jobs per caller IP per UTC day, so one script cannot use up VoiceJobsPerDay. The IP is stored only as a daily salted hash. A judging room often shares one IP, so keep this well above the number of people testing at once.
+  WritesPerIpPerDay:
+    Type: Number
+    Default: 300
+    Description: >-
+      Cap per caller IP per UTC day on POST /plans, /hospital and /crew-report together. Each
+      starts a re-plan and a Step Functions execution, so this bounds what one script can cost.
+      The IP is stored only as a daily salted hash. A judging room often shares one IP.
   VocabularyName:
     Type: String
     Default: ""
@@ -159,6 +166,17 @@ Resources:
         "POST /upload-url":
           ThrottlingBurstLimit: 5
           ThrottlingRateLimit: 2
+        # Each of these starts a re-plan or a full simulation. /voice-text and /hospital are capped
+        # per caller in code; add them here once they exist on the live stack (see the note above).
+        "POST /plans":
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
+        "POST /crew-report":
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
+        "POST /replay/run":
+          ThrottlingBurstLimit: 4
+          ThrottlingRateLimit: 2
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -172,6 +190,7 @@ Resources:
           VOCABULARY_NAME: !Ref VocabularyName
           VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
           VOICE_JOBS_PER_IP_PER_DAY: !Ref VoiceJobsPerIpPerDay
+          WRITES_PER_IP_PER_DAY: !Ref WritesPerIpPerDay
           IP_HASH_SALT: !If [HasIpHashSalt, !Ref IpHashSalt, !Select [2, !Split ["/", !Ref "AWS::StackId"]]]
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
