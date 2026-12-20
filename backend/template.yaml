@@ -50,6 +50,20 @@ Parameters:
       Cap per caller IP per UTC day on POST /plans, /hospital and /crew-report together. Each
       starts a re-plan and a Step Functions execution, so this bounds what one script can cost.
       The IP is stored only as a daily salted hash. A judging room often shares one IP.
+  SessionsPerIpPerDay:
+    Type: Number
+    Default: 500
+    Description: >-
+      Cap per caller IP (an IPv6 caller counts as its /64) per UTC day on new sessions. Any UUID
+      starts a session and writes a DynamoDB item, so this stops one script filling the table. A
+      browser keeps its session id, so a judging room on one IP needs only one per browser.
+  EscalationEmailsPerDay:
+    Type: Number
+    Default: 50
+    Description: >-
+      Stack-wide cap on escalation emails per UTC day. Anyone can start a plan with the 15 s demo
+      timeout, so without a cap a script could mail the senior engineer every few seconds. Past
+      the cap the dashboard still shows the escalation; only the email is skipped.
   VocabularyName:
     Type: String
     Default: ""
@@ -114,6 +128,26 @@ Resources:
             Prefix: transcripts/
             ExpirationInDays: 2
 
+  # Refuse any request to the bucket that is not over HTTPS (AWS Security Hub control S3.5).
+  # Presigned uploads, the Lambdas and Transcribe all use HTTPS already.
+  AudioBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AudioBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt AudioBucket.Arn
+              - !Sub "${AudioBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
   # A plan nobody approves in time is escalated: PlanOutcome publishes here (aws.plan_outcome).
   EscalationTopic:
     Type: AWS::SNS::Topic
@@ -166,8 +200,13 @@ Resources:
         "POST /upload-url":
           ThrottlingBurstLimit: 5
           ThrottlingRateLimit: 2
-        # Each of these starts a re-plan or a full simulation. /voice-text and /hospital are capped
-        # per caller in code; add them here once they exist on the live stack (see the note above).
+        # Each of these starts a re-plan or a full simulation, and is also capped per caller in code.
+        "POST /voice-text":
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
+        "POST /hospital":
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
         "POST /plans":
           ThrottlingBurstLimit: 10
           ThrottlingRateLimit: 5
@@ -191,20 +230,31 @@ Resources:
           VOICE_JOBS_PER_DAY: !Ref VoiceJobsPerDay
           VOICE_JOBS_PER_IP_PER_DAY: !Ref VoiceJobsPerIpPerDay
           WRITES_PER_IP_PER_DAY: !Ref WritesPerIpPerDay
+          SESSIONS_PER_IP_PER_DAY: !Ref SessionsPerIpPerDay
           IP_HASH_SALT: !If [HasIpHashSalt, !Ref IpHashSalt, !Select [2, !Split ["/", !Ref "AWS::StackId"]]]
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - S3CrudPolicy: { BucketName: !Ref AudioBucket }
         - Statement:
+            # StartTranscriptionJob has no resource type (Service Authorization Reference), so it
+            # stays on "*" but may only write transcripts into this stack's bucket.
             - Effect: Allow
-              Action: [transcribe:StartTranscriptionJob, transcribe:GetVocabulary]
+              Action: [transcribe:StartTranscriptionJob]
               Resource: "*"
+              Condition:
+                StringEquals:
+                  transcribe:OutputBucketName: !Ref AudioBucket
+            - Effect: Allow
+              Action: [transcribe:GetVocabulary]
+              Resource: !Sub "arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:vocabulary/*"
             - Effect: Allow
               Action: [states:StartExecution]
               Resource: !Ref PlanApprovalStateMachine
             - Effect: Allow
               Action: [states:StopExecution]
               Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${PlanApprovalStateMachine.Name}:*"
+            # SendTaskSuccess has no resource type in the Service Authorization Reference, so "*"
+            # is the only value IAM accepts; the task token itself names the execution.
             - Effect: Allow
               Action: [states:SendTaskSuccess]
               Resource: "*"
@@ -321,6 +371,7 @@ Resources:
       Environment:
         Variables:
           ESCALATION_TOPIC_ARN: !Ref EscalationTopic
+          ESCALATION_EMAILS_PER_DAY: !Ref EscalationEmailsPerDay
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - SNSPublishMessagePolicy: { TopicName: !GetAtt EscalationTopic.TopicName }

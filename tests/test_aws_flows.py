@@ -689,3 +689,42 @@ def test_decision_on_a_workflow_that_is_gone_does_not_leave_the_plan_stuck(env, 
     assert status == 409 and body["code"] == code
     # A timed-out task is closed by the workflow's own Escalate state, which accepts APPROVING.
     assert aws.get_plan(SID, plan_id)["status"] == expected
+
+
+def test_one_caller_cannot_open_unlimited_sessions(env, monkeypatch):
+    monkeypatch.setenv("SESSIONS_PER_IP_PER_DAY", "2")
+    api = _api()
+
+    def get_state(sid, ip="203.0.113.7"):
+        event = {"routeKey": "GET /state", "headers": {"x-session-id": sid},
+                 "requestContext": {"http": {"sourceIp": ip}}}
+        return api.handler(event, None)["statusCode"]
+
+    sids = ["%08x-0000-4000-8000-000000000000" % i for i in range(3)]
+    assert [get_state(s) for s in sids] == [200, 200, 429]
+    assert aws.get_state(sids[2]) is None  # nothing was written for the refused one
+    assert get_state(sids[0]) == 200       # an existing session is never refused
+    assert get_state(SID) == 200           # nor one made before (the fixture's)
+    assert get_state(sids[2], "198.51.100.9") == 200  # another caller still can
+
+
+def test_ipv6_callers_share_one_cap_per_64():
+    a = aws.client_key("2001:db8:1:2:aaaa::1")
+    assert a == aws.client_key("2001:db8:1:2:ffff:ffff:ffff:ffff")
+    assert a != aws.client_key("2001:db8:1:3::1")
+    assert aws.client_key("::ffff:203.0.113.7") == aws.client_key("203.0.113.7")
+    assert aws.client_key("203.0.113.7") != aws.client_key("203.0.113.8")
+
+
+def test_escalation_emails_stop_at_the_daily_cap_but_the_note_is_still_written(env, monkeypatch):
+    monkeypatch.setenv("ESCALATION_EMAILS_PER_DAY", "1")
+    topic = boto3.client("sns").create_topic(Name="esc")["TopicArn"]
+    monkeypatch.setenv("ESCALATION_TOPIC_ARN", topic)
+    sent = []
+    monkeypatch.setattr(aws.sns(), "publish", lambda **kw: sent.append(kw))
+    for suffix in ("f1f2f3", "f4f5f6"):
+        plan_id = ids.plan_id_for_event(f"1734400000000-{suffix}")
+        aws.plan_and_start(SID, plan_id, "EVENT", f"1734400000000-{suffix}")
+        assert aws.plan_outcome(SID, plan_id, "ESCALATE") == "ESCALATED"
+    assert len(sent) == 1
+    assert sum(n["kind"] == "ESCALATED" for n in aws.latest_items(SID, "NOTE#")) == 2

@@ -12,6 +12,7 @@ Every item carries expiresAt (TTL, 24 h).
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -151,8 +152,20 @@ def create_state(session_id: str) -> dict:
     return from_ddb(to_ddb(item))
 
 
-def get_or_create_state(session_id: str) -> dict:
-    return get_state(session_id) or create_state(session_id)
+class SessionQuotaExceeded(Exception):
+    """This caller has opened today's allowance of new sessions (SESSIONS_PER_IP_PER_DAY)."""
+
+
+def get_or_create_state(session_id: str, client: Optional[str] = None) -> dict:
+    """The session's STATE, created on first use. Any UUID starts a session, so with a caller key
+    a new one counts against that caller's daily "session" cap: a script cycling UUIDs cannot
+    fill the table. A browser keeps its session id (Reset reuses it), so people never meet the cap."""
+    state = get_state(session_id)
+    if state is not None:
+        return state
+    if client and not take_client_quota(client, "session"):
+        raise SessionQuotaExceeded()
+    return create_state(session_id)
 
 
 def set_approval_timeout(session_id: str, seconds: object) -> None:
@@ -212,13 +225,29 @@ def client_key(source_ip: Optional[str]) -> Optional[str]:
     # only salt, which is not secret, so a local run still works but the hash is weaker.
     secret = os.environ.get("IP_HASH_SALT") or os.environ.get("BUCKET_NAME", "")
     salt = f"{secret}|{time.strftime('%Y-%m-%d', time.gmtime())}"
-    return hashlib.sha256(f"{salt}|{source_ip}".encode()).hexdigest()[:20]
+    return hashlib.sha256(f"{salt}|{_caller_network(source_ip)}".encode()).hexdigest()[:20]
+
+
+def _caller_network(source_ip: str) -> str:
+    """The unit a daily cap counts. An IPv4 address is itself; an IPv6 address counts as its /64,
+    because one home or phone is handed a whole /64 and could otherwise rotate through it to
+    get a fresh cap on every request."""
+    try:
+        addr = ipaddress.ip_address(source_ip)
+    except ValueError:
+        return source_ip
+    if addr.version == 6:
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
 
 
 # Per-caller daily counters: kind -> (env var with the limit, default limit).
 CLIENT_QUOTAS = {
     "voice": ("VOICE_JOBS_PER_IP_PER_DAY", "50"),
     "write": ("WRITES_PER_IP_PER_DAY", "300"),
+    "session": ("SESSIONS_PER_IP_PER_DAY", "500"),
 }
 
 
@@ -261,6 +290,26 @@ def refund_client_quota(client: str, kind: str = "voice") -> None:
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
+
+
+def take_escalation_email_quota() -> bool:
+    """Count one escalation email against today's (UTC) stack-wide limit; False once it is used up.
+
+    Anyone can start a plan with the 15 s demo timeout, so without this cap a script could make
+    the escalation topic mail the senior engineer every few seconds."""
+    limit = int(os.environ.get("ESCALATION_EMAILS_PER_DAY", "50"))
+    try:
+        table().update_item(
+            Key={"PK": "QUOTA#escalation", "SK": time.strftime("%Y-%m-%d", time.gmtime())},
+            UpdateExpression="ADD jobs :one SET expiresAt = :x",
+            ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
+            ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
 
 
 def refund_voice_quota() -> None:
@@ -699,6 +748,10 @@ def plan_outcome(session_id: str, plan_id: str, action: str) -> str:
         text = "A clearing plan was not approved in time. Escalated to the senior engineer."
         put_note(session_id, "ESCALATED", text, planId=plan_id)
         topic = os.environ.get("ESCALATION_TOPIC_ARN")
+        if topic and not take_escalation_email_quota():
+            # The NOTE above still shows the escalation on the dashboard; only the mail is skipped.
+            log.warning("escalation email for %s skipped: today's email limit is used up", plan_id)
+            topic = None
         if topic:
             try:
                 sns().publish(TopicArn=topic, Subject="Snowbound plan escalated", Message=f"{text}\nPlan {plan_id}, session {session_id}.")
