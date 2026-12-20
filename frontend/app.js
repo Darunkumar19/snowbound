@@ -94,6 +94,44 @@ try {
   map.attributionControl.addAttribution(TILE_ATTRIBUTION);
 }
 
+// Terrain feel. OpenFreeMap serves flat vector tiles only: no hillshade or contour layer exists in its
+// style, and the CSP allows no other tile host. So this tints the land layers the style already has (forest,
+// park, glacier, water) and adds two fill layers from the SAME openmaptiles source (rock and grass), so
+// forested slopes, bare rock and valley floor read apart. It is a colour treatment, not elevation data.
+const TERRAIN = {
+  light: { wood: "#B9CDB3", park: "#D6E3CE", glacier: "#EAF1F6", water: "#B4CCE0", rock: "#D4D0C6", grass: "#E1EAD6", ice: "#FBFDFF" },
+  dark:  { wood: "#20402A", park: "#1D3025", glacier: "#2A3644", water: "#14283D", rock: "#36322D", grass: "#1F2B22", ice: "#2C3A4A" },
+};
+function tintTerrain(m) {
+  try {
+    const t = TERRAIN[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+    const set = (id, color) => { if (m.getLayer(id)) m.setPaintProperty(id, "fill-color", color); };
+    set("landcover_wood", t.wood); set("park", t.park); set("landuse_park", t.park); set("landcover_glacier", t.glacier); set("water", t.water);
+    if (m.getLayer("landcover_wood")) { // the stock style only shows forest from zoom 10; the valley view sits at 9 to 10
+      m.setLayerZoomRange("landcover_wood", 7, 24);
+      m.setPaintProperty("landcover_wood", "fill-opacity", 0.95);
+    }
+    if (m.getLayer("landcover_wood") && !m.getLayer("sb_rock")) {
+      const base = { type: "fill", source: m.getLayer("landcover_wood").source, "source-layer": "landcover", minzoom: 7 };
+      const fade = 0.9;
+      m.addLayer({ ...base, id: "sb_rock", filter: ["match", ["get", "class"], ["rock", "sand"], true, false], paint: { "fill-color": t.rock, "fill-opacity": fade } }, "landcover_wood");
+      m.addLayer({ ...base, id: "sb_ice", filter: ["match", ["get", "class"], ["ice"], true, false], paint: { "fill-color": t.ice, "fill-opacity": fade } }, "landcover_wood");
+      m.addLayer({ ...base, id: "sb_grass", filter: ["match", ["get", "class"], ["grass", "farmland", "wetland"], true, false], paint: { "fill-color": t.grass, "fill-opacity": fade } }, "landcover_wood");
+    } else { set("sb_rock", t.rock); set("sb_grass", t.grass); set("sb_ice", t.ice); }
+  } catch (err) { console.warn("terrain tint skipped", err); }
+}
+// The GL map only exists once Leaflet has given the map a view, so hook it when the layer is added.
+try {
+  basemap?.on("add", () => {
+    const gl = basemap.getMaplibreMap();
+    if (!gl) return;
+    gl.on("style.load", () => tintTerrain(gl));
+    if (gl.isStyleLoaded()) tintTerrain(gl);
+  });
+  const gl0 = basemap?.getMaplibreMap?.();
+  if (gl0) { gl0.on("style.load", () => tintTerrain(gl0)); if (gl0.isStyleLoaded()) tintTerrain(gl0); }
+} catch (err) { console.warn("terrain tint unavailable", err); }
+
 map.createPane("roads").style.zIndex = 410;
 const edgeLayers = {};   // id -> { casing, line, dash, w }
 const nodeMarkers = {};  // id -> marker
@@ -379,8 +417,11 @@ function paint(blocked, cutOff, assignedEdges, machines) {
   for (const n of graph.nodes) {
     if (nodeKind(n) !== "village") continue;
     const wasCut = lastCut ? lastCut.has(n.id) : c.has(n.id);
-    const flip = wasCut && !c.has(n.id) && !reducedMotion.matches;
-    nodeMarkers[n.id].setIcon(villageIcon(n, c.has(n.id), flip));
+    const flip = false; // no reconnect flash: the cut-off ring is the only map animation
+    // Only rebuild the marker when its state changed, so the pulse ring is not restarted by every refresh.
+    const mk = nodeMarkers[n.id];
+    if (!mk._iconDone || mk._cutShown !== c.has(n.id)) { mk.setIcon(villageIcon(n, c.has(n.id), flip)); mk._iconDone = true; }
+    mk._cutShown = c.has(n.id);
     nodeMarkers[n.id].setZIndexOffset(c.has(n.id) ? 300 : 100);
   }
   lastCut = c;
