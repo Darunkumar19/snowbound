@@ -1,7 +1,6 @@
 # Snowbound: submission writeup (draft)
 
-Draft for the Winter Hacks form. Items in [brackets] are not done or not verified yet; fill
-or delete them before submitting. Honesty rules: [PLAN.md](PLAN.md) section 1.
+Draft for the Winter Hacks form. Honesty rules: [PLAN.md](PLAN.md) section 1.
 
 ## The person and the moment
 
@@ -38,8 +37,11 @@ See the diagram and table in [ARCHITECTURE.md](ARCHITECTURE.md): API Gateway, La
 Transcribe (`hi-IN`), EventBridge, DynamoDB with Streams, Step Functions
 (Standard, callback approval), SNS for escalation emails, SAM, and Amplify Hosting, all in
 `ap-south-1`. Deployed; the planning, approval, timeout and re-plan paths were run on the live
-stack on 19 Dec. [Voice path: blocked until the AWS account leaves the Free plan, where
-Transcribe is not available. Update this line once a voice note has gone through end to end.]
+stack on 19 Dec. **The voice path does not work on the live demo:** Amazon Transcribe is not
+available on the AWS Free plan, so no voice note has gone through end to end. The crew-report
+button sends the same event a transcribed note would, and the Hindi matcher is tested offline
+with typed transcripts. **There is no SMS.** Escalation is an email through SNS, sent only when
+`EscalationEmail` is set at deploy time.
 
 The transcript is classified into `{road_id, machine_id, status}` by matching the graph's
 own road and machine names (Hindi and Roman) and a few status words such as खुल गई, बंद and
@@ -60,12 +62,12 @@ model is used in the product. The stack can switch this step to Amazon Bedrock
 - ETAs in the live demo are estimates from the plan, not tracked progress.
 - The planner is a heuristic, not an optimal solver. We report where it loses.
 - The three sample voice notes are synthetic: Amazon Polly's Hindi voice reading scripted
-  lines. They are not field recordings. [Hindi wording checked by a native speaker: not yet.]
+  lines. They are not field recordings. The Hindi wording has not been checked by a native speaker.
 - No engineer or department uses or endorses this. Authentication (Cognito) is a next step.
 
 ## AI tools used
 
-Listed in [AI_TOOLS.md](../AI_TOOLS.md). [Confirm the list is complete before submitting.]
+Listed in [AI_TOOLS.md](../AI_TOOLS.md).
 
 ## Credits
 
