@@ -392,3 +392,33 @@ def test_voice_note_gives_503_when_transcribe_needs_a_subscription(env, monkeypa
     assert "unavailable" in json.loads(r["body"])["error"]
     # the refused job must not use up today's quota
     assert _voice_from(mod, "203.0.113.7")["statusCode"] == 503
+
+
+# ------------------------------------------------------------------ wrong-typed input is a 400, not a 500
+
+
+def _api():
+    spec = importlib.util.spec_from_file_location("api_app", ROOT / "backend" / "functions" / "api" / "app.py")
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    return api
+
+
+@pytest.mark.parametrize("route,body", [
+    ("POST /upload-url", {"contentType": 5}),
+    ("POST /upload-url", {"contentType": ["audio/webm"]}),
+    ("POST /upload-url", {"contentType": {"a": 1}}),
+    ("POST /upload-url", {"contentType": True}),
+    ("POST /voice-update", {"source": "sample", "sample": ["cleared"]}),
+    ("POST /voice-update", {"source": "sample", "sample": {"a": 1}}),
+    ("POST /voice-update", {"source": "sample", "sample": 5}),
+    ("POST /voice-update", {"source": ["sample"]}),
+    ("POST /voice-update", {"eventId": 5, "key": ["x"]}),
+    ("POST /crew-report", {"roadId": ["E_BRIDGE_NAGGAR"]}),
+    ("POST /crew-report", {"roadId": {"a": 1}}),
+])
+def test_wrong_typed_fields_are_400(env, route, body):
+    api = _api()
+    resp = api.handler({"routeKey": route, "headers": {"x-session-id": SID}, "body": json.dumps(body)}, None)
+    assert resp["statusCode"] == 400, resp
+    assert "error" in json.loads(resp["body"])
