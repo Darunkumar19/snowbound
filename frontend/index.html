@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <!-- No innerHTML anywhere, and this policy as a second line: scripts only from here and unpkg (with SRI),
-       the theme script by hash, API calls only to AWS. If you edit the inline script, update both sha256 values (LF and CRLF checkouts). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com 'sha256-/RGMYG/RRxvP/JNBJrl9xcwcbYl/BlmQnejiBxUGx28=' 'sha256-UCfBujjucBY2iUD17vc0FO1F7Ql+KFNLt03XHQ+aXX8='; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://*.amazonaws.com https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:; media-src 'self' blob: https://*.amazonaws.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+       the theme script by hash, API calls only to AWS. The pinned speech library
+       (transformers.js and its ONNX runtime, by exact path) and the Hugging Face model files are allowed for Speak. If you edit the inline script, update both sha256 values (LF and CRLF checkouts). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2 https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/ 'wasm-unsafe-eval' 'sha256-/RGMYG/RRxvP/JNBJrl9xcwcbYl/BlmQnejiBxUGx28=' 'sha256-UCfBujjucBY2iUD17vc0FO1F7Ql+KFNLt03XHQ+aXX8='; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://*.amazonaws.com https://tiles.openfreemap.org https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/ https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2 https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/; child-src blob:; media-src 'self' blob: https://*.amazonaws.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <script>
     // Set before first paint so the page never flashes the wrong theme.
@@ -157,7 +158,7 @@
           </form>
           <details class="how small muted">
             <summary>How voice notes are read</summary>
-            <p class="sim-label" id="voice-how">Speak uses your browser's own speech recognition in Hindi (Chrome or Edge; Chrome sends the audio to Google to turn it into text). Snowbound's road matcher reads the text, so no Amazon Transcribe is needed. Upload audio still goes through Transcribe, which needs a paid AWS plan.</p>
+            <p class="sim-label" id="voice-how">Press Speak, say the crew's note in Hindi, then press Stop. A Hindi speech model (Whisper) turns it into text inside this browser, so the audio never leaves this device; only the text is sent. The first time downloads the model (about 120 MB, then cached). Uploaded audio files are read the same way. No Amazon Transcribe is needed.</p>
           </details>
           <p class="small muted sim-label">Or send a sample note (Hindi text of our synthetic clips):</p>
           <div class="row samples">

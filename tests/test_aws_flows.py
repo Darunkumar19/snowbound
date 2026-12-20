@@ -728,3 +728,20 @@ def test_escalation_emails_stop_at_the_daily_cap_but_the_note_is_still_written(e
         assert aws.plan_outcome(SID, plan_id, "ESCALATE") == "ESCALATED"
     assert len(sent) == 1
     assert sum(n["kind"] == "ESCALATED" for n in aws.latest_items(SID, "NOTE#")) == 2
+
+
+def test_content_security_policy_allows_the_pinned_speech_library():
+    """Speak runs Whisper in a worker through transformers.js and its ONNX runtime. The CSP allows
+    exactly those pinned paths; bumping a version in speech-worker.js without the CSP breaks Speak."""
+    import re
+
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html).group(1)
+    worker = (ROOT / "frontend" / "speech-worker.js").read_text(encoding="utf-8")
+    lib = re.search(r'from "(https://cdn\.jsdelivr\.net/npm/@huggingface/transformers@[\d.]+)"', worker).group(1)
+    directives = dict(d.strip().split(" ", 1) for d in csp.split(";") if d.strip())
+    assert lib in directives["script-src"] and lib in directives["worker-src"]
+    assert "'wasm-unsafe-eval'" in directives["script-src"] and "'unsafe-eval'" not in csp
+    assert "https://huggingface.co" in directives["connect-src"]
+    assert "https://cdn.jsdelivr.net " not in csp + " "  # never the whole CDN, only pinned paths
+    assert re.search(r'REVISION = "[0-9a-f]{40}"', worker)  # the model is pinned to one commit
