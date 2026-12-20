@@ -53,7 +53,10 @@ def _body(event: dict) -> dict:
         raw = base64.b64decode(raw).decode("utf-8")
     if not raw:
         return {}
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except RecursionError:
+        raise ValueError("body is nested too deeply") from None
     if not isinstance(data, dict):
         raise ValueError("body must be a JSON object")
     return data
@@ -301,6 +304,11 @@ ROUTES = {
 }
 
 
+# Routes that start a re-plan and a Step Functions execution, so each costs money on the live
+# stack. They share one daily cap per caller (WRITES_PER_IP_PER_DAY). Voice routes have their own.
+CAPPED_WRITES = {"POST /plans", "POST /hospital", "POST /crew-report"}
+
+
 def handler(event, context):
     route = ROUTES.get(event.get("routeKey", ""))
     if route is None:
@@ -309,6 +317,10 @@ def handler(event, context):
     if not ids.valid_session(sid):
         return respond(400, {"error": "x-session-id must be a lowercase UUID v4"})
     try:
+        if event.get("routeKey") in CAPPED_WRITES:
+            client = aws.client_key(_source_ip(event))
+            if client and not aws.take_client_quota(client, "write"):
+                return respond(429, {"error": "this network has used today's demo limit; please try again tomorrow"})
         return route(sid, event)
     except (ValueError, json.JSONDecodeError) as exc:
         return respond(400, {"error": str(exc)[:200]})

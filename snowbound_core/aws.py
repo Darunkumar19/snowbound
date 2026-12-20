@@ -215,19 +215,29 @@ def client_key(source_ip: Optional[str]) -> Optional[str]:
     return hashlib.sha256(f"{salt}|{source_ip}".encode()).hexdigest()[:20]
 
 
-def _client_quota_key(client: str) -> dict:
-    return {"PK": f"QUOTA#voiceip#{client}", "SK": time.strftime("%Y-%m-%d", time.gmtime())}
+# Per-caller daily counters: kind -> (env var with the limit, default limit).
+CLIENT_QUOTAS = {
+    "voice": ("VOICE_JOBS_PER_IP_PER_DAY", "50"),
+    "write": ("WRITES_PER_IP_PER_DAY", "300"),
+}
 
 
-def take_client_quota(client: str) -> bool:
-    """Count one voice note against this caller's daily limit (VOICE_JOBS_PER_IP_PER_DAY).
+def _client_quota_key(client: str, kind: str = "voice") -> dict:
+    return {"PK": f"QUOTA#{kind}ip#{client}", "SK": time.strftime("%Y-%m-%d", time.gmtime())}
 
-    So one script on one network cannot use up the stack-wide daily total while judges test.
+
+def take_client_quota(client: str, kind: str = "voice") -> bool:
+    """Count one request against this caller's daily limit for ``kind``; False once it is used up.
+
+    "voice": voice notes (VOICE_JOBS_PER_IP_PER_DAY), so one script on one network cannot use up
+    the stack-wide daily total while judges test. "write": requests that start a re-plan and a
+    Step Functions execution (WRITES_PER_IP_PER_DAY), so one caller cannot run up a bill.
     """
-    limit = int(os.environ.get("VOICE_JOBS_PER_IP_PER_DAY", "50"))
+    env_name, default = CLIENT_QUOTAS[kind]
+    limit = int(os.environ.get(env_name, default))
     try:
         table().update_item(
-            Key=_client_quota_key(client),
+            Key=_client_quota_key(client, kind),
             UpdateExpression="ADD jobs :one SET expiresAt = :x",
             ConditionExpression="attribute_not_exists(jobs) OR jobs < :max",
             ExpressionAttributeValues={":one": 1, ":max": limit, ":x": expires_at() + TTL_SECONDS},
