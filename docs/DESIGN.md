@@ -13,6 +13,8 @@ An alpine emergency operations screen: the topographic map is the centrepiece, t
 - **Type.** IBM Plex Sans for UI and headings, IBM Plex Mono for every number, ID and time. Every number uses `tabular-nums` so counters do not jitter during the replay. Hindi transcripts use Noto Sans Devanagari.
 - **No** gradients, neon, purple, cards inside cards, or alert() pop-ups. Sections are separated by 1 px dividers and whitespace on an 8 px grid. One shadow: `0 1px 2px rgba(15,23,42,0.06)`.
 
+**Update, 20 Dec:** the visual pass moved the dashboard to the "survey-office field map" direction in CLAUDE.md. Surfaces are paper-toned, headings use Source Serif 4, numbers stay in IBM Plex Mono, buttons and panels are flat with 3 px corners, and blocked roads, cut-off villages and errors use safety orange. The token names below are unchanged (so the JS did not change), but their values now live in `frontend/style.css`: `--crimson` is safety orange, `--amber` is ochre, `--emerald` is a muted green and `--steel` is survey blue. The hex values in the table are the earlier ones.
+
 ### Tokens
 
 | Token | Value | Use |

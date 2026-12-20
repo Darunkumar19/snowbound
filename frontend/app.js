@@ -67,6 +67,7 @@ async function api(method, path, body) {
 
 // ------------------------------------------------------------------ map
 let graph = null;
+let graphReady = false; // true once road lines and markers exist; poll() waits for it
 const map = L.map("map", { zoomControl: true, attributionControl: true, zoomSnap: 0.25, minZoom: 7, maxBoundsViscosity: 0.8 });
 map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 const TILE_ATTRIBUTION =
@@ -199,6 +200,7 @@ async function loadGraph() {
     setMarkerA11y(n);
   }
   fitValley();
+  graphReady = true;
   $("map-loading").hidden = true;
 }
 
@@ -739,6 +741,20 @@ setInterval(tickCountdown, 1000);
 const VIA_TEXT = { browser: " (spoken, read by the browser)", typed: " (typed)", sample: " (sample text)" };
 const NOTE_LABEL = { REPORT: "DISPATCHER", UNCLEAR: "UNCLEAR", NO_CHANGE: "NO CHANGE", FAILED: "FAILED", ESCALATED: "ESCALATED", EXPIRED: "SESSION", ERROR: "ERROR", INFO: "NOTE" };
 const NEEDS_CALL = new Set(["UNCLEAR", "FAILED", "ESCALATED", "ERROR"]);
+// English gloss for a Hindi voice note. Built in the browser from the road and status the matcher
+// already returned, so it needs no Translate or Transcribe call and costs nothing. It is the matcher's
+// reading of the note, not a translation of every word.
+function glossFor(event) {
+  if (!event || !event.status || !graph) return "";
+  const road = event.roadId ? graph.edgeById[event.roadId]?.name || event.roadId : "";
+  const mach = event.machineId || "";
+  const tag = event.status.replace("_", " ");
+  if (event.status === "CLEARED") return road ? `${road} reported open, vehicles can pass \u2192 ${tag}` : "";
+  if (event.status === "BLOCKED") return road ? `${road} reported blocked \u2192 ${tag}` : "";
+  if (event.status === "MACHINE_BROKEN") return mach ? `${mach} reported broken down${road ? ` near ${road}` : ""} \u2192 ${tag}` : "";
+  return "";
+}
+
 function renderNotes(notes, events) {
   const ul = $("notes");
   ul.replaceChildren();
@@ -753,12 +769,13 @@ function renderNotes(notes, events) {
         ? { t: Date.parse(e.ts), kind: "REPORT", tx: undefined,
             text: `Entered by the dispatcher: crew reported ${roadName(e.roadId)} cleared${e.machineId ? ` (${e.machineId})` : ""}. No voice note.` }
         : { t: Date.parse(e.ts), kind: "CREW", tx: e.transcriptHi || "",
+            gloss: glossFor(e),
             text: [e.status && e.status.toLowerCase().replace("_", " "), e.roadId && roadName(e.roadId), e.machineId].filter(Boolean).join(", ") + (VIA_TEXT[e.source] || "") }),
     })),
     ...(notes || []).map((n) => ({ t: Date.parse(n.ts), kind: n.kind, text: n.message, tx: n.transcriptHi })),
     ...localNotes,
   ].filter((i) => !Number.isNaN(i.t)).sort((a, b) => b.t - a.t);
-  if (!items.length) { ul.append(el("li", "Nothing yet.", "muted")); return; }
+  if (!items.length) { ul.append(el("li", "No field reports yet. A crew voice note, or a road marked cleared by the dispatcher, is logged here with the time.", "empty")); return; }
   for (const i of items.slice(0, 12)) {
     const li = el("li");
     li.append(el("span", clock(i.t), "t"));
@@ -768,6 +785,7 @@ function renderNotes(notes, events) {
     // tx undefined: not a voice item. "" : a voice item whose transcript did not come back.
     if (i.tx) { const q = el("span", i.tx, "tx"); q.lang = "hi"; body.append(q); }
     else if (i.tx === "") body.append(el("span", "Transcript not available", "tx none"));
+    if (i.gloss) body.append(el("span", i.gloss, "gloss"));
     li.append(body);
     ul.append(li);
   }
@@ -776,6 +794,7 @@ function renderNotes(notes, events) {
 function renderMachines(machines) {
   const ul = $("machines");
   ul.replaceChildren();
+  if (!(machines || []).length) ul.append(el("li", "No machines reported for this session.", "empty"));
   for (const m of machines || []) {
     const li = el("li");
     li.append(el("span", m.id, "id"), el("span", m.status, `mstat ${m.status}`));
@@ -916,8 +935,13 @@ function renderVoice(s) {
 function showVoiceResult(event, note) {
   $("voice-result").hidden = false;
   $("vr-transcript").textContent = (event && event.transcriptHi) || (note && note.transcriptHi) || "";
-  $("vr-road").textContent = event?.roadId ? graph.edgeById[event.roadId]?.name || event.roadId : "not found";
-  $("vr-machine").textContent = event?.machineId || "not found";
+  const gloss = glossFor(event);
+  $("vr-gloss").textContent = gloss;
+  $("vr-gloss-row").hidden = !gloss;
+  $("vr-road").textContent = event?.roadId ? graph.edgeById[event.roadId]?.name || event.roadId : "no road matched";
+  // A note that names no machine is normal ("Naggar link road is open"). Say what the plan knows instead of "not found".
+  const planned = event?.roadId && (current?.currentPlan?.assignments || []).find((a) => a.edgeId === event.roadId);
+  $("vr-machine").textContent = event?.machineId || (planned ? `${planned.machineId} (per plan)` : "no machine assigned yet");
   $("vr-status").textContent = event?.status || (note ? note.kind.replace("_", " ") : "-");
 }
 
@@ -955,6 +979,9 @@ setInterval(() => voice && voice.phase === "transcribing" && renderVoice(current
 let timer = null;
 async function poll() {
   clearTimeout(timer);
+  // The graph is assigned before its markers are drawn. A poll in that gap called setIcon on a marker
+  // that did not exist yet ("Could not load state: setIcon"). Wait for the map instead.
+  if (!graph || !graphReady) { timer = setTimeout(poll, 500); return; }
   try {
     render(await api("GET", "/state"));
     if (flags.error && /load|state/i.test(flags.error)) flags.error = null;
