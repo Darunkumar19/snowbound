@@ -183,7 +183,7 @@ main.panel-closed { grid-template-columns: 1fr 0; }
 .legend ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: auto auto; gap: 4px 16px; }
 .legend li { display: flex; align-items: center; gap: var(--s1); white-space: nowrap; }
 .sw { width: 20px; height: 0; border-top: 4px solid var(--road); border-radius: 2px; flex: none; }
-.sw-blocked { border-color: var(--crimson); }
+.sw-blocked { border: 0; height: 0; border-top: 4px dashed var(--crimson); } /* dashed, like the road on the map: not colour alone */
 .sw-assigned { border: 0; height: 4px; background: repeating-linear-gradient(90deg, var(--jcb) 0 5px, var(--crimson) 5px 9px); }
 .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; }
 .dot-cut { background: var(--marker); border: 3px solid var(--crimson); }
@@ -289,9 +289,11 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 .assign-table col.c-time { width: 64px; }
 .assign-table col.c-people { width: 60px; }
 .assign-table th {
-  font-size: 11px; font-weight: 500; color: var(--ink-2); text-align: left; white-space: nowrap;
+  font-size: 11px; font-weight: 500; color: var(--ink-2); text-align: left; line-height: 1.25; vertical-align: bottom;
   background: var(--inset); padding: 6px var(--s1); border-bottom: 1px solid var(--line);
 }
+.assign-table th.num { white-space: nowrap; }
+.assign-table th:nth-child(2) { padding-right: var(--s2); } /* keeps "Road and reconnects" clear of the Start column */
 .assign-table td { padding: var(--s1); border-bottom: 1px solid var(--line-soft); vertical-align: top; overflow-wrap: break-word; }
 .assign-table .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .assign-table .mid { font: 600 11px var(--mono); color: var(--ink); white-space: nowrap; box-shadow: inset 3px 0 0 var(--jcb); padding-left: 10px; }
@@ -380,8 +382,15 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 .mk-village.ok .mk-shape { background: var(--emerald); }
 /* Cut off is a hollow ring, connected a filled dot: shape carries the meaning for colour-blind viewers. */
 .mk-village.cut .mk-shape { background: var(--marker); border: 3.5px solid var(--crimson); box-shadow: 0 0 0 1px var(--marker), 0 0 0 2px rgba(15, 23, 42, 0.2); }
-.mk-village.flip .mk-shape { animation: flip 1.4s ease-out; }
-@keyframes flip { 0% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.6); } 100% { box-shadow: 0 0 0 18px rgba(5, 150, 105, 0); } }
+/* The one map animation: a slow ring around cut-off villages. Only runs when the viewer has not asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .mk-village.cut .mk-shape::after {
+    content: ""; position: absolute; inset: -5px; box-sizing: border-box; border-radius: 50%;
+    border: 2px solid var(--crimson); opacity: 0; pointer-events: none;
+    animation: cut-ring 3.2s ease-out infinite;
+  }
+}
+@keyframes cut-ring { 0% { transform: scale(0.9); opacity: 0.7; } 80%, 100% { transform: scale(2.4); opacity: 0; } }
 .mk-junction .mk-shape { width: 6px; height: 6px; background: var(--road); border: 0; box-shadow: none; }
 .mk-hosp .mk-shape {
   width: 18px; height: 18px; border-radius: 4px; background: var(--marker); border: 2px solid var(--ink);
@@ -463,7 +472,7 @@ main.panel-closed .panel-toggle span[aria-hidden] { display: inline-block; trans
 /* Road colours live here, not in JS, so a theme switch recolours them in place. */
 #map .rd-casing { stroke: var(--halo); }
 #map .rd-line { stroke: var(--road); }
-#map .rd-line.blocked { stroke: var(--crimson); }
+#map .rd-line.blocked { stroke: var(--crimson); stroke-dasharray: 10 6; stroke-linecap: butt; } /* heavy dashes: blocked reads without colour */
 #map .rd-dash { stroke: var(--jcb); }
 #map .rd-hit { stroke: #000; cursor: pointer; outline: none; }
 #map .rd-line.hl { stroke-width: 9px; }
